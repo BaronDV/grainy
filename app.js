@@ -30,7 +30,11 @@ const crop = () => { const [w, h] = sizeOf(source()); return frame(w, h, SHAPES[
 function paint() {
   const s = source(), [w, h] = sizeOf(s);
   if (!w || !lab) return;
-  const f = crop(), box = $('view').getBoundingClientRect(), fit = Math.min(box.width / f.w, box.height / f.h), cw = Math.floor(f.w * fit), ch = Math.floor(f.h * fit);
+  const f = crop();
+  // A paused camera, or one that is still waking up, gives black. The last real picture stays until there is a new one.
+  if (!edit && (asleep() || performance.now() < warm && (!lab.take(s) || lab.black(f.crop)))) { fed = null; return; }
+  if (!edit) warm = 0;
+  const box = $('view').getBoundingClientRect(), fit = Math.min(box.width / f.w, box.height / f.h), cw = Math.floor(f.w * fit), ch = Math.floor(f.h * fit);
   let pw, ph;
   if (mine.mode === 'video' && !edit) [pw, ph] = rec?.size || movieSize(f);   // what is on screen is exactly what is recorded
   else { const k = Math.min(Math.min(devicePixelRatio || 1, 2), 1600 / Math.max(cw, ch), Math.max(f.w, f.h) / Math.max(cw, ch)); pw = Math.round(cw * k); ph = Math.round(ch * k); }
@@ -54,10 +58,20 @@ function loop() {
 addEventListener('resize', () => { dirty = true; if ($('all').open) drawWall(); });
 
 /* ---------- the camera ---------- */
+const asleep = () => !edit && !!stream?.getVideoTracks()[0]?.muted;
+let warm = 0, waking = 0;   // warm: until when black means that the camera is still starting
 function halt() { stream?.getTracks().forEach(t => t.stop()); stream = null; cam.srcObject = null; $('torch').hidden = true; }
 function tell(title, text, go) { $('sayTitle').textContent = title; $('sayText').textContent = text; $('sayGo').textContent = go || 'Turn on the camera'; $('sayGo').hidden = go === ''; $('say').hidden = false; $('view').dataset.size = ''; }
+// An iPhone asks for permission again some time after the camera was turned off. So there Grainy keeps the camera, and the iPhone pauses it while the app is away.
+// Coming back: wait for a real picture, and only if none comes, start the camera again.
+async function wake() {
+  const s = stream, turn = ++waking; if (!s) return start();
+  warm = performance.now() + 2500; cam.play().catch(() => {});
+  while (performance.now() < warm) { await pause(100); if (stream !== s || turn !== waking || edit || document.hidden) return; }
+  if (warm) start();
+}
 async function start() {
-  const turn = ++starting; halt(); last = -1;
+  const turn = ++starting; halt(); last = -1; warm = performance.now() + 3000;
   if (!lab) return;
   if (!navigator.mediaDevices?.getUserMedia) return tell('The camera isn’t available here', ios ? 'Open this page in Safari, not inside another app. You can still open photos and videos from your phone.' : 'Open this page in Chrome or Safari. You can still open photos and videos from your phone.', '');
   const movie = mine.mode === 'video', video = { ...(lensId ? { deviceId: { exact: lensId } } : { facingMode: { ideal: facing } }), width: { ideal: movie ? 1920 : 4032 }, height: { ideal: movie ? 1080 : 3024 }, frameRate: { ideal: 30 } };
@@ -69,7 +83,8 @@ async function start() {
     if (turn !== starting) return s.getTracks().forEach(t => t.stop());   // another start overtook this one
     stream = s; cam.srcObject = new MediaStream(s.getVideoTracks()); await cam.play().catch(() => {});
     $('say').hidden = true; if (!mine.met && !movie) { mine.met = true; keep(); note('Drag up or down on the picture to change brightness.', 6000); }
-    const t = s.getVideoTracks()[0]; t.onended = () => { if (stream === s && !document.hidden) start(); };
+    const t = s.getVideoTracks()[0]; t.onended = () => { if (stream === s) edit || document.hidden ? halt() : start(); };
+    t.onmute = () => setTimeout(() => { if (stream === s && t.muted && !rec && !edit && !document.hidden) wake(); }, 800);
     $('torch').hidden = !t.getCapabilities?.().torch; $('torch').setAttribute('aria-pressed', 'false');
     lenses = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput'); drawLens();
   } catch (e) {
@@ -150,6 +165,7 @@ $('allDone').onclick = () => $('all').close(); $('all').onclose = () => { $('wal
 /* ---------- every film, live ---------- */
 let next = 0;
 function preview() {
+  if (asleep()) return;
   const at = performance.now(), wall = $('all').open, root = $(wall ? 'wall' : 'films'), s = source(), [w] = sizeOf(s);
   if (at < next || !w || !lab || rec || busy || taking || !wall && (!$('tune').hidden || fed !== s)) return;
   const box = root.getBoundingClientRect(), still = edit?.kind === 'photo' && edit.url + shapeNow();
@@ -227,7 +243,8 @@ async function develop(el) {
       if (!sizeOf(el)[0]) throw Error('camera stopped');
       let f = crop(), d = lab; if (lab.g.isContextLost()) { if (!dark || dark.g.isContextLost()) dark = new Lab(); d = dark; }   // the viewfinder is gone, but the camera may still be there
       if (d !== lab || fed !== el) { if (!d.take(el)) throw Error('no picture'); if (d === lab) fed = el; }
-      while (d.black(f.crop) && waits < 8) { waits++; await pause(120); if (!sizeOf(el)[0]) throw Error('camera stopped'); f = crop(); if (d !== lab) d.take(el); }   // the viewfinder loads a new picture meanwhile
+      while (waits < (asleep() ? 30 : 8) && (asleep() || d.black(f.crop))) { waits++; await pause(120); if (!sizeOf(el)[0]) throw Error('camera stopped'); f = crop(); if (d !== lab || fed !== el) d.take(el); }   // the viewfinder loads a new picture meanwhile
+      if (el === cam && asleep()) throw Error('camera paused');
       const k = Math.min(1, Math.sqrt(MAX / (f.w * f.h))) * part, w = Math.round(f.w * k), h = Math.round(f.h * k);
       d.look(look, t); d.stamp(date); dirty = true; c = d.full(w, h, { crop: f.crop, seed });
       const blob = await jpeg(c), thumb = await small(c); return { kind: 'photo', blob, thumb, w, h, less: part < 1, dark: waits > 7 };
@@ -292,10 +309,10 @@ $('file').onchange = async () => {
       el = Object.assign(document.createElement('video'), { muted: true, loop: true, playsInline: true, src: url, className: 'feed' }); document.body.append(el);
       await new Promise((ok, no) => { el.onloadeddata = ok; el.onerror = () => no(Error('video')); el.load(); }); el.play().catch(() => {});
     }
-    edit = { kind, el, file, url, date, shape: 'Full', fresh: true }; starting++; halt(); $('say').hidden = true; dirty = true; drawMode(); next = 0; note('Pick a film, then tap Keep.');
+    edit = { kind, el, file, url, date, shape: 'Full', fresh: true }; starting++; if (!ios || kind === 'video') halt(); $('say').hidden = true; dirty = true; drawMode(); next = 0; note('Pick a film, then tap Keep.');
   } catch (e) { console.warn(e); URL.revokeObjectURL(url); document.querySelectorAll('.feed').forEach(x => x !== cam && x.remove()); note('That file could not be opened as a photo or video.', 6000); }
 };
-function closeEdit() { edit?.job?.abort(); edit?.el.pause?.(); if (edit?.kind === 'video') edit.el.remove(); URL.revokeObjectURL(edit?.url); edit = null; dirty = true; drawMode(); start(); }
+function closeEdit() { edit?.job?.abort(); edit?.el.pause?.(); if (edit?.kind === 'video') edit.el.remove(); URL.revokeObjectURL(edit?.url); edit = null; dirty = true; drawMode(); wake(); }
 $('cancel').onclick = () => { if (edit?.job) edit.job.abort(); else { closeEdit(); note(''); } };
 async function keepEdit() {
   if (busy) return; busy = true; $('shutter').disabled = true; const e = edit; drawMode();
@@ -398,8 +415,8 @@ $('saveAll').onclick = () => save(waiting().slice(0, BATCH), $('rollText')); $('
 
 /* ---------- starting up ---------- */
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { if (rec) stop(); if (!edit && !rec) halt(); }
-  else if (!edit && !stream && $('say').hidden) start();
+  if (document.hidden) { if (rec) stop(); if (!ios && !edit && !rec) halt(); }
+  else if (!edit && $('say').hidden) wake();
 });
 async function offline() {
   if (!('serviceWorker' in navigator)) return;
@@ -413,8 +430,10 @@ drawFilms(); drawMode(); drawRoll();
 document.querySelector('#films [aria-selected=true]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
 recall().catch(e => console.warn('roll:', e));
 try { lab = new Lab($('finder')); loop(); start(); } catch (e) { console.error(e); tell('This browser can’t show film looks', 'Grainy needs iOS 15 or later, or an up-to-date Chrome.', ''); }
-// The phone took the graphics away. Start again, once everything taken is safely stored.
-$('finder').addEventListener('webglcontextlost', e => { e.preventDefault(); if (rec) stop(); const again = () => rec || busy || taking || storing ? setTimeout(again, 200) : location.reload(); again(); });
+// The phone took the graphics away. It usually gives them back. If not, start again, once everything taken is safely stored.
+let gone;
+$('finder').addEventListener('webglcontextlost', e => { e.preventDefault(); if (rec) stop(); const again = () => { gone = setTimeout(() => rec || busy || taking || storing ? again() : location.reload(), 2000); }; again(); });
+$('finder').addEventListener('webglcontextrestored', () => { clearTimeout(gone); lab = new Lab($('finder')); fed = null; dirty = true; if (edit) edit.fresh = true; });
 if (ios && !home) setTimeout(() => { if ($('say').hidden) note('For the full screen: tap Share, then Add to Home Screen.', 6000); }, 4000);
 offline().catch(e => console.warn('offline:', e));
 }

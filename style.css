@@ -6,7 +6,7 @@ html,body{height:100%}
 body{margin:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto;height:100dvh;overflow:hidden;color:var(--ink);background:var(--body);font:500 16px/1.35 Barlow,system-ui,sans-serif;user-select:none;-webkit-user-select:none;touch-action:manipulation}
 h1,h2,p{margin:0}button,input{font:inherit;color:inherit}button,label{cursor:pointer}
 svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;display:block;pointer-events:none}
-:focus-visible,label:has(:focus-visible),input:focus-visible+label{outline:2px solid #7cc4ff;outline-offset:2px}label>input:focus-visible{outline:0}
+:focus-visible,label:has(:focus-visible),input:focus-visible+label{outline:2px solid #7cc4ff;outline-offset:2px}label>input:focus-visible,[tabindex="-1"]:focus-visible{outline:0}
 input[type=file]{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
 .feed{position:fixed;left:0;top:0;width:1px;height:1px;opacity:.01;pointer-events:none;z-index:-1}
 /* buttons: one filled, one quiet, one that is only words */

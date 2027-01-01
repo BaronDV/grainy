@@ -129,6 +129,7 @@ void main(){
   o = vec4(sqrt(sum / all), 1.);
 }`;
 
+  const STRIP = 512;
   class Lab {
     constructor(canvas = document.createElement('canvas')) {
       const g = canvas.getContext('webgl2', { alpha: false, antialias: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
@@ -172,24 +173,28 @@ void main(){
       g.bindFramebuffer(g.FRAMEBUFFER, null); g.bindTexture(g.TEXTURE_2D, b.t); g.useProgram(this.prog);
     }
     take(source) { const { g } = this; g.activeTexture(g.TEXTURE0); try { g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, source); return true; } catch { return false; } }
-    // What went wrong with the last drawing, if anything. A phone short of memory says nothing by itself: the picture is just black or too small.
-    fault(w, h) {
-      const { g } = this; if (g.isContextLost()) return 'graphics stopped'; if (g.drawingBufferWidth !== w || g.drawingBufferHeight !== h) return 'picture too big';
-      for (let n = 0, e; n < 9 && (e = g.getError()); n++) if (e === g.OUT_OF_MEMORY) return 'out of memory';
-    }
     rest() { const { g, canvas } = this; canvas.width = canvas.height = 1; g.activeTexture(g.TEXTURE0); g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, 1, 1, 0, g.RGBA, g.UNSIGNED_BYTE, null); }   // a full-size picture takes a lot of memory
+    // Shrink the loaded picture into a w × h target, averaging, so fine detail doesn't flicker.
+    shrink(to, w, h, [x, y, cw, ch], mirror) {
+      const { g, blur: { prog, loc } } = this; g.activeTexture(g.TEXTURE3); g.bindTexture(g.TEXTURE_2D, null); g.useProgram(prog); g.bindFramebuffer(g.FRAMEBUFFER, to.f); g.viewport(0, 0, w, h); g.uniform1i(loc.img, 0);
+      g.uniform4f(loc.crop, mirror ? x + cw : x, y + ch, mirror ? -cw : cw, -ch); g.uniform2f(loc.along, cw / w / 8, 0); g.uniform2f(loc.across, 0, ch / h); g.drawArrays(g.TRIANGLES, 0, 3);
+    }
+    target(w, h) { const { g } = this, x = { t: this.tex(3, g.TEXTURE_2D), f: g.createFramebuffer() }; if (w) this.room(x, w, h); return x; }
+    // Is the loaded picture nothing but black? An iPhone's camera sometimes hands over an empty picture.
+    black(crop) {
+      const { g } = this, N = 24, to = this.peek ??= this.target(N, N), b = new Uint8Array(N * N * 4); this.shrink(to, N, N, crop); g.readPixels(0, 0, N, N, g.RGBA, g.UNSIGNED_BYTE, b); g.bindFramebuffer(g.FRAMEBUFFER, null); g.useProgram(this.prog);
+      return b.every((v, i) => i % 4 === 3 || v < 4);
+    }
     // The same picture on many films, as small w × h images: put(number, image) gets them one by one. films: [{ look, tune }].
     // Works beside the canvas, from the picture already loaded unless there is a new source.
-    sheet(source, films, w, h, { crop: [x, y, cw, ch], mirror }, put) {
-      const { g, loc, blur } = this, across = Math.max(1, Math.min(films.length, Math.floor(2048 / w))), W = w * across, H = h * Math.ceil(films.length / across), own = this.now;
+    sheet(source, films, w, h, { crop, mirror }, put) {
+      const { g, loc } = this, across = Math.max(1, Math.min(films.length, Math.floor(2048 / w))), W = w * across, H = h * Math.ceil(films.length / across), own = this.now;
       if (source && !this.take(source)) return false;
-      const s = this.small ??= { one: { t: this.tex(3, g.TEXTURE_2D), f: g.createFramebuffer() }, all: { t: this.tex(3, g.TEXTURE_2D), f: g.createFramebuffer() }, image: null };
+      const s = this.small ??= { one: this.target(), all: this.target(), image: null };
       g.activeTexture(g.TEXTURE3);
       if (s.image?.width !== w || s.image.height !== h) { this.room(s.one, w, h); s.image = new ImageData(w, h); }
       if (s.W !== W || s.H !== H) { this.room(s.all, W, H); s.W = W; s.H = H; s.bytes = new Uint8Array(W * H * 4); }
-      // Shrink it once, averaging, so fine detail doesn't flicker.
-      g.bindTexture(g.TEXTURE_2D, null); g.useProgram(blur.prog); g.bindFramebuffer(g.FRAMEBUFFER, s.one.f); g.viewport(0, 0, w, h); g.uniform1i(blur.loc.img, 0);
-      g.uniform4f(blur.loc.crop, mirror ? x + cw : x, y + ch, mirror ? -cw : cw, -ch); g.uniform2f(blur.loc.along, cw / w / 8, 0); g.uniform2f(blur.loc.across, 0, ch / h); g.drawArrays(g.TRIANGLES, 0, 3);
+      this.shrink(s.one, w, h, crop, mirror);
       g.activeTexture(g.TEXTURE0); g.bindTexture(g.TEXTURE_2D, s.one.t); this.spread(w, h, [0, 0, 1, 1], this.little);
       g.bindFramebuffer(g.FRAMEBUFFER, s.all.f); g.uniform4f(loc.crop, 0, 0, 1, 1); g.uniform2f(loc.size, w, h); g.uniform1f(loc.mirror, 0); g.uniform4f(loc.at, 0, 0, 0, 0);
       films.forEach(({ look, tune }, i) => { this.look(look, tune, look.id); g.uniform1f(loc.grain, 0); g.viewport(i % across * w, Math.floor(i / across) * h, w, h); g.drawArrays(g.TRIANGLES, 0, 3); });
@@ -199,17 +204,34 @@ void main(){
       films.forEach((f, i) => { for (let r = 0; r < h; r++) { const from = ((Math.floor(i / across) * h + h - 1 - r) * W + i % across * w) * 4; s.image.data.set(s.bytes.subarray(from, from + w * 4), r * w * 4); } put(i, s.image); });   // the graphics chip counts rows from the bottom
       return true;
     }
-    // crop: [x, y, w, h] as parts of the picture, 0 to 1. The canvas is w × h pixels. With no source, the last picture again.
-    draw(source, w, h, { crop = [0, 0, 1, 1], mirror = false, seed = .37 } = {}) {
-      const { g, loc, mark, canvas } = this;
-      if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
-      if (source && !this.take(source)) return false;
+    aim(w, h, { crop = [0, 0, 1, 1], mirror = false, seed = .37 }) {
+      const { g, loc, mark } = this, mh = Math.min(w, h) * .062, mw = mark ? mh * mark.width / mark.height : 0, pad = Math.min(w, h) * .045;
       if (this.glow) this.spread(w, h, crop);
-      g.viewport(0, 0, w, h);
-      const mh = Math.min(w, h) * .062, mw = mark ? mh * mark.width / mark.height : 0, pad = Math.min(w, h) * .045;
       g.uniform4fv(loc.crop, crop); g.uniform2f(loc.size, w, h); g.uniform1f(loc.mirror, mirror ? 1 : 0); g.uniform1f(loc.seed, seed);
       g.uniform4f(loc.at, (w - mw - pad) / w, (h - mh - pad) / h, mw / w, mh / h);
-      g.drawArrays(g.TRIANGLES, 0, 3); return true;
+    }
+    // crop: [x, y, w, h] as parts of the picture, 0 to 1. The canvas is w × h pixels.
+    draw(source, w, h, how = {}) {
+      const { g, canvas } = this; if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+      if (!this.take(source)) return false;
+      this.aim(w, h, how); g.viewport(0, 0, w, h); g.drawArrays(g.TRIANGLES, 0, 3); return true;
+    }
+    // The picture that is already loaded, at any size, on an ordinary canvas. Made in strips, so a 12 MP photo needs little graphics memory.
+    full(w, h, how = {}) {
+      const { g } = this, c = Object.assign(document.createElement('canvas'), { width: w, height: h }), o = c.getContext('2d', { alpha: false, willReadFrequently: true }), S = Math.min(STRIP, h), to = this.target(w, S);
+      if (!o) throw Error('out of memory');
+      const bytes = new Uint8Array(w * S * 4), image = new ImageData(w, S), line = w * 4; g.bindTexture(g.TEXTURE_2D, null); this.aim(w, h, how); g.bindFramebuffer(g.FRAMEBUFFER, to.f);
+      let bad = '';
+      for (let y = 0; y < h && !bad; y += S) {   // from the bottom up, as the graphics chip counts
+        const n = Math.min(S, h - y), top = h - y - n, mid = [w >> 1, n >> 1]; g.viewport(0, -y, w, h); g.drawArrays(g.TRIANGLES, 0, 3); g.readPixels(0, 0, w, n, g.RGBA, g.UNSIGNED_BYTE, bytes);
+        for (let r = 0; r < n; r++) image.data.set(bytes.subarray((n - 1 - r) * line, (n - r) * line), r * line);
+        o.putImageData(image, 0, top, 0, 0, w, n);
+        const was = (mid[1] * w + mid[0]) * 4; if (o.getImageData(mid[0], top + mid[1], 1, 1).data.some((v, i) => Math.abs(v - image.data[was + i]) > 3)) bad = 'out of memory';   // a canvas with no memory stays empty and says nothing
+      }
+      g.bindFramebuffer(g.FRAMEBUFFER, null); g.deleteFramebuffer(to.f); g.deleteTexture(to.t);
+      if (g.isContextLost()) bad = 'graphics stopped'; for (let n = 0, e; n < 9 && (e = g.getError()); n++) if (e === g.OUT_OF_MEMORY) bad = 'out of memory';
+      if (bad) { c.width = c.height = 0; throw Error(bad); }
+      return c;
     }
   }
 

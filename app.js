@@ -21,6 +21,7 @@ cam.className = 'feed'; document.body.append(cam);   // Safari may stop a video 
 let lab, dark, stream, facing = 'environment', lensId = '', lenses = [], zoom = 1, edit = null, rec = null, busy = false, dirty = true, starting = 0;
 let noteTimer;
 const note = (text, ms = 3500) => { clearTimeout(noteTimer); $('note').textContent = text || ''; $('note').hidden = !text; if (text && ms) noteTimer = setTimeout(() => { $('note').hidden = true; }, ms); };
+const show = id => { $(id).showModal(); $(id).querySelector('[tabindex]').focus(); };
 const source = () => edit ? edit.el : cam;
 const sizeOf = s => [s.videoWidth || s.naturalWidth || s.width, s.videoHeight || s.naturalHeight || s.height];
 const shapeNow = () => edit ? edit.shape : mine.shape[mine.mode];
@@ -143,7 +144,7 @@ function drawWall() {
   }));
   wall.scrollTop = 0; wall.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest' }); next = 0;
 }
-$('allGo').onclick = () => { $('all').showModal(); drawWall(); }; $('allSize').onclick = () => { mine.big = !mine.big; keep(); drawWall(); };
+$('allGo').onclick = () => { show('all'); drawWall(); }; $('allSize').onclick = () => { mine.big = !mine.big; keep(); drawWall(); };
 $('allDone').onclick = () => $('all').close(); $('all').onclose = () => { $('wall').replaceChildren(); dirty = true; };
 
 /* ---------- every film, live ---------- */
@@ -216,19 +217,22 @@ for (const i of ['mPhoto', 'mVideo']) $(i).onchange = () => { mine.mode = $(i).v
 const jpeg = canvas => new Promise((ok, no) => canvas.toBlob(b => b ? ok(b) : no(Error('no picture')), 'image/jpeg', .93));
 async function small(el) { const [w, h] = sizeOf(el), c = document.createElement('canvas'), k = Math.min(w, h); c.width = c.height = 240; c.getContext('2d').drawImage(el, (w - k) / 2, (h - k) / 2, k, k, 0, 0, 240, 240); return new Promise(r => c.toBlob(r, 'image/jpeg', .8)); }
 const pause = ms => new Promise(r => setTimeout(r, ms));
-// Full size, on a second canvas so the viewfinder never flickers. A phone short of memory gives back nothing, or black, so every photo is checked, and made again, smaller if need be.
+// The photo is made from the picture that is in the viewfinder. Asking the camera for it a second time sometimes gives black on an iPhone.
+// A phone short of memory gives back nothing, so then it is made again, smaller if need be.
 async function develop(el) {
-  const date = mine.stamp ? edit?.date || new Date() : null, look = film(), t = tune(), seed = Math.random(); let why;
+  const date = mine.stamp ? edit?.date || new Date() : null, look = film(), t = tune(), seed = Math.random(); let why, waits = 0;
   for (const part of [1, 1, .6, .35]) {
+    let c;
     try {
       if (!sizeOf(el)[0]) throw Error('camera stopped');
-      if (dark?.g.isContextLost()) dark = null;
-      const f = crop(), k = Math.min(1, Math.sqrt(MAX / (f.w * f.h))) * part, w = Math.round(f.w * k), h = Math.round(f.h * k), d = dark ??= new Lab(), check = (w, h) => { const bad = d.fault(w, h); if (bad) throw Error(bad); };
-      d.look(look, t); d.stamp(date); if (!d.draw(el, w, h, { crop: f.crop, seed })) throw Error('no picture'); check(w, h);
-      const blob = await jpeg(d.canvas); check(w, h);
-      const s = 480 / Math.min(w, h), sw = Math.round(w * s), sh = Math.round(h * s); d.draw(null, sw, sh, { crop: f.crop, seed }); const thumb = await small(d.canvas); check(sw, sh);
-      d.rest(); return { kind: 'photo', blob, thumb, w, h, less: part < 1 };
-    } catch (e) { why = e; console.warn('photo:', e.message); dark?.g.getExtension('WEBGL_lose_context')?.loseContext(); dark = null; await pause(150); }
+      let f = crop(), d = lab; if (lab.g.isContextLost()) { if (!dark || dark.g.isContextLost()) dark = new Lab(); d = dark; }   // the viewfinder is gone, but the camera may still be there
+      if (d !== lab || fed !== el) { if (!d.take(el)) throw Error('no picture'); if (d === lab) fed = el; }
+      while (d.black(f.crop) && waits < 8) { waits++; await pause(120); if (!sizeOf(el)[0]) throw Error('camera stopped'); f = crop(); if (d !== lab) d.take(el); }   // the viewfinder loads a new picture meanwhile
+      const k = Math.min(1, Math.sqrt(MAX / (f.w * f.h))) * part, w = Math.round(f.w * k), h = Math.round(f.h * k);
+      d.look(look, t); d.stamp(date); dirty = true; c = d.full(w, h, { crop: f.crop, seed });
+      const blob = await jpeg(c), thumb = await small(c); return { kind: 'photo', blob, thumb, w, h, less: part < 1, dark: waits > 7 };
+    } catch (e) { why = e; console.warn('photo:', e.message); await pause(150); }
+    finally { if (c) c.width = c.height = 0; dark?.rest(); }   // a full-size picture takes a lot of memory
   }
   throw why;
 }
@@ -237,7 +241,7 @@ let taking = 0, line = Promise.resolve();
 function photo() {
   if (taking > 5) return; taking++;
   document.body.classList.remove('snap'); void $('blink').offsetWidth; document.body.classList.add('snap');
-  line = line.then(async () => { const { less, ...shot } = await develop(cam); await add(shot); if (less) note('Your phone is low on memory, so that photo is smaller.', 6000); })
+  line = line.then(async () => { const { less, dark, ...shot } = await develop(cam); await add(shot); if (dark) note('That photo is all black. Is something covering the camera?', 7000); else if (less) note('Your phone is low on memory, so that photo is smaller.', 6000); })
     .catch(e => { console.error(e); note(`That photo could not be taken (${e.message}). Close other apps, then try again.`, 9000); }).finally(() => { taking--; });
 }
 const TYPES = ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=h264,opus', 'video/webm;codecs=vp9,opus', 'video/webm'];
@@ -296,7 +300,7 @@ $('cancel').onclick = () => { if (edit?.job) edit.job.abort(); else { closeEdit(
 async function keepEdit() {
   if (busy) return; busy = true; $('shutter').disabled = true; const e = edit; drawMode();
   try {
-    if (e.kind === 'photo') { const { less, ...shot } = await develop(e.el); await add(shot); }
+    if (e.kind === 'photo') { const { less, dark: _, ...shot } = await develop(e.el); await add(shot); }
     else {
       e.job = new AbortController(); e.el.pause(); stayAwake(); if (dark?.g.isContextLost()) dark = null; const f = crop(), size = movieSize(f), d = dark ??= new Lab(); d.look(film(), tune()); d.stamp(mine.stamp ? e.date : null);
       note('Developing 0%', 0); const thumb = await small(lab.canvas);
@@ -382,14 +386,14 @@ let seen, sure;
 function view(s) {
   seen = s; const el = document.createElement(s.kind === 'photo' ? 'img' : 'video'); if (s.kind === 'video') Object.assign(el, { controls: true, playsInline: true, loop: true }); else el.alt = `Photo on ${s.film}`;
   fileOf(s).then(b => { if (seen === s) el.src = url(s.id, b); }, e => { console.warn(e); $('shotText').textContent = 'This one could not be opened.'; });
-  $('big').replaceChildren(el); $('shotText').textContent = `${s.film}, ${s.w} × ${s.h}`; $('saveOne').textContent = s.saved ? 'Save again' : 'Save'; $('shotWhere').textContent = where([s]); $('shotAlbum').hidden = !ios; calm(); $('shot').showModal();
+  $('big').replaceChildren(el); $('shotText').textContent = `${s.film}, ${s.w} × ${s.h}`; $('saveOne').textContent = s.saved ? 'Save again' : 'Save'; $('shotWhere').textContent = where([s]); $('shotAlbum').hidden = !ios; calm(); show('shot');
 }
 const calm = () => { clearTimeout(sure); sure = 0; $('drop').textContent = 'Delete'; };
 $('drop').onclick = async () => { if (!sure) { $('drop').textContent = 'Delete for good?'; sure = setTimeout(calm, 4000); return; } calm(); await remove([seen]); $('shot').close(); };
 $('shot').onclose = () => { $('big').replaceChildren(); calm(); };
 $('shotDone').onclick = () => $('shot').close(); $('saveOne').onclick = () => save([seen], $('shotText'));
-for (const id of ['rollAlbum', 'shotAlbum']) $(id).onclick = () => $('album').showModal(); $('albumDone').onclick = () => $('album').close();
-$('rollGo').onclick = () => { drawRoll(); $('roll').showModal(); }; $('rollDone').onclick = () => $('roll').close();
+for (const id of ['rollAlbum', 'shotAlbum']) $(id).onclick = () => show('album'); $('albumDone').onclick = () => $('album').close();
+$('rollGo').onclick = () => { drawRoll(); show('roll'); }; $('rollDone').onclick = () => $('roll').close();
 $('saveAll').onclick = () => save(waiting().slice(0, BATCH), $('rollText')); $('clear').onclick = () => remove(roll.filter(s => s.saved));
 
 /* ---------- starting up ---------- */

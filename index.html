@@ -45,16 +45,16 @@
   </section>
 </section>
 <dialog id="roll" aria-labelledby="rollTitle">
-  <header><h2 id="rollTitle">Roll</h2><button class="text" id="clear" hidden>Remove saved</button><button class="text strong" id="rollDone">Done</button></header>
+  <header><h2 id="rollTitle" tabindex="-1">Roll</h2><button class="text" id="clear" hidden>Remove saved</button><button class="text strong" id="rollDone">Done</button></header>
   <p id="rollText" role="status"></p><div id="shots"></div>
   <footer><button class="btn" id="saveAll"></button><p class="fine" id="rollWhere"></p><button class="text" id="rollAlbum" hidden>Save to one album</button>
   <p class="fine" id="fine">Not made by or connected with Fujifilm. These are independent looks inspired by the styles they name. Recipe films are matched by eye to recipes shared online, and their makers aren’t connected with Grainy.</p></footer>
 </dialog>
-<dialog id="shot" aria-label="One shot"><header><p id="shotText" role="status"></p><button class="text strong" id="shotDone">Done</button></header><div id="big"></div><footer><button class="btn" id="saveOne"></button><p class="fine" id="shotWhere"></p><button class="text" id="shotAlbum" hidden>Save to one album</button><button class="text" id="drop">Delete</button></footer></dialog>
-<dialog id="all" aria-labelledby="allTitle"><header><h2 id="allTitle">Films</h2><button class="text" id="allSize"></button><button class="text strong" id="allDone">Done</button></header><div id="wall"></div></dialog>
+<dialog id="shot" aria-label="One shot"><header><p id="shotText" role="status" tabindex="-1"></p><button class="text strong" id="shotDone">Done</button></header><div id="big"></div><footer><button class="btn" id="saveOne"></button><p class="fine" id="shotWhere"></p><button class="text" id="shotAlbum" hidden>Save to one album</button><button class="text" id="drop">Delete</button></footer></dialog>
+<dialog id="all" aria-labelledby="allTitle"><header><h2 id="allTitle" tabindex="-1">Films</h2><button class="text" id="allSize"></button><button class="text strong" id="allDone">Done</button></header><div id="wall"></div></dialog>
 <dialog id="naming" class="card" aria-labelledby="namingTitle"><form id="recipe"><h2 id="namingTitle">Save as a new film</h2><p id="namingText"></p><input type="text" id="recipeName" maxlength="14" placeholder="Name" aria-label="Film name" autocomplete="off" enterkeyhint="done"><div><button type="button" class="btn line" id="namingStop">Cancel</button><button class="btn">Save</button></div></form></dialog>
 <dialog id="album" aria-labelledby="albumTitle">
-  <header><h2 id="albumTitle">Save to one album</h2><button class="text strong" id="albumDone">Done</button></header>
+  <header><h2 id="albumTitle" tabindex="-1">Save to one album</h2><button class="text strong" id="albumDone">Done</button></header>
   <div id="albumAll"><p>Apps opened from a link can’t choose a Photos album. Apple’s free Shortcuts app can, and you only set it up once.</p>
   <ol>
     <li>In Photos, make an album, such as “Grainy”.</li>

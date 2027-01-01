@@ -40,7 +40,7 @@ module.exports = {
     equal(await page.evaluate(() => window.taken), 4, 'not tried again after failing twice'); await t.done();
   },
   'a real photo that never comes: the live picture, and no more waiting': async () => {
-    const t = await open(), { page } = t; await page.evaluate(() => { window.way = 'never'; }); equal((await take(t, 1)).size, LIVE, 'size'); const at = Date.now(); await take(t, 2); assert(Date.now() - at < 4500, 'quick the next time'); equal(await page.evaluate(() => window.taken), 1, 'asked once'); await t.done();
+    const t = await open(), { page } = t; await page.evaluate(() => { window.way = 'never'; }); const a = Date.now(); equal((await take(t, 1)).size, LIVE, 'size'); const b = Date.now(); await take(t, 2); const c = Date.now(); assert(c - b < b - a - 2500, `quicker the next time, got ${b - a} and then ${c - b} ms`); equal(await page.evaluate(() => window.taken), 1, 'asked once'); await t.done(); return `${b - a} and then ${c - b} ms`;
   },
   'blurry little pictures from older versions become sharp': async () => {
     const t = await open({ patch: { 'app.js': s => inside(s).replace('SMALL = 480', 'SMALL = 240') } }), { page } = t; await page.click('#shutter'); await t.shots(1); t.server.patch['app.js'] = t.server.patch['app.js'].replace('SMALL = 240', 'SMALL = 480');

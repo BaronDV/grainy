@@ -26,13 +26,10 @@ module.exports = {
     for (const k of ['stamp', 'vignette']) await page.click(`#tools [data-tool=${k}]`); await page.fill('#dial', '5'); await page.click('#nameGo'); await page.fill('#recipeName', 'Short'); await page.click('#recipe .btn:not(.line)'); equal([await t.text('filmName'), await t.text('o-vignette')], ['Short', '+5'], 'saved as a new film'); await t.done();
   },
   'an opened photo on every film': async () => {
-    const t = await phone({ patch: { 'app.js': s => s.replace('let tray, next = 0;', 'let tray, next = 0; window.small = () => tray;') } }), { page } = t; await t.live(); await page.setInputFiles('#file', fixture('photo.jpg')); await t.wait(() => document.body.className === 'editing'); await page.click('#allGo'); const all = await thumbs(page, '#wall'); await t.shot('g-16-edit-all'); equal(all.length, 19, 'films');
+    const t = await phone(), { page } = t; await t.live(); await page.setInputFiles('#file', fixture('photo.jpg')); await t.wait(() => document.body.className === 'editing'); await page.click('#allGo'); const all = await thumbs(page, '#wall'); await t.shot('g-16-edit-all'); equal(all.length, 19, 'films');
     const red = all.find(x => x[0] === 'vivid')[1], grey = all.find(x => x[0] === 'mono')[1], spread = a => a.reduce((n, v, i) => i % 3 ? n : Math.max(n, Math.abs(v - a[i + 2])), 0); assert(spread(red) > 60 && spread(grey) < 6, `the photo in colour and in black and white, got ${spread(red)} and ${spread(grey)}`); 
     // The small picture is the same as the real one.
     await page.click('#wall [data-film=vivid]'); await page.waitForTimeout(400); const real = (await colours(page, '#finder'))[0][1], off = apart(real, red); assert(off < 2, 'a true preview, off by ' + off);
-    // The phone may take the graphics away while the app is in the background. The small pictures come back by themselves.
-    const one = async () => (await thumbs(page, '#films [aria-selected=true]'))[0][1], row = await one(); await page.evaluate(() => { window.small().g.getExtension('WEBGL_lose_context').loseContext(); document.querySelectorAll('#films canvas').forEach(c => { c.width = c.width; }); }); await page.waitForTimeout(700);
-    const again = apart(row, await one()); assert(Math.max(...row) > 60 && again < 1, 'previews after losing the graphics, off by ' + again);
     await page.click('#shutter'); await t.shots(1); await t.done(); return `preview within ${off.toFixed(1)}`;
   },
 };

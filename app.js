@@ -36,19 +36,19 @@ function paint() {
   if (dirty) { lab.look(film(), tune()); lab.stamp(mine.stamp ? edit?.date || new Date() : null); dirty = false; }
   // Selfies look like a mirror on screen. For video only the screen is flipped, so words in the recording read correctly.
   const selfie = !edit && facing === 'user'; $('finder').classList.toggle('flipped', selfie && mine.mode === 'video');
-  lab.draw(s, pw, ph, { crop: f.crop, mirror: selfie && mine.mode === 'photo', seed: Math.floor(performance.now() / 66) % 61 / 61 });
+  fed = lab.draw(s, pw, ph, { crop: f.crop, mirror: selfie && mine.mode === 'photo', seed: Math.floor(performance.now() / 66) % 61 / 61 }) ? s : null;
   const c = $('finder'), key = cw + 'x' + ch;
   if (c.dataset.fit !== key) { c.dataset.fit = key; c.style.width = cw + 'px'; c.style.height = ch + 'px'; $('lines').style.width = cw + 'px'; $('lines').style.height = ch + 'px'; }
   if (!rec) { const mp = f.w * f.h / 1e6, text = edit ? '' : mine.mode === 'video' ? `${Math.min(pw, ph)}p` : `${mp < 9.5 ? mp.toFixed(1) : Math.round(mp)} MP`; $('view').dataset.size = text; $('info').hidden = true; }
 }
 const movieSize = f => { const k = Math.min(1, 1920 / Math.max(f.w, f.h)); return [Video.even(f.w * k), Video.even(f.h * k)]; };
-let last = -1, painted = 0;
+let last = -1, painted = 0, fed = null;   // fed: whose picture is loaded
 function loop() {
   requestAnimationFrame(loop);
   const s = source(); if (document.hidden || busy && !rec) return;
-  preview(); if ($('all').open) return;
-  if (!edit && cam.currentTime === last && !dirty && performance.now() - painted < 60) return;   // nothing new from the camera yet
-  last = cam.currentTime; painted = performance.now(); if (!edit || edit.kind === 'video' || dirty || edit.fresh) { if (edit) edit.fresh = false; paint(); }
+  // Skipped when there is nothing new from the camera yet.
+  if (!$('all').open && (edit || cam.currentTime !== last || dirty || performance.now() - painted >= 60)) { last = cam.currentTime; painted = performance.now(); if (!edit || edit.kind === 'video' || dirty || edit.fresh) { if (edit) edit.fresh = false; paint(); } }
+  try { preview(); } catch (e) { console.warn('previews:', e); next = performance.now() + 2000; }   // never at the cost of the viewfinder
 }
 addEventListener('resize', () => { dirty = true; if ($('all').open) drawWall(); });
 
@@ -147,24 +147,21 @@ $('allGo').onclick = () => { $('all').showModal(); drawWall(); }; $('allSize').o
 $('allDone').onclick = () => $('all').close(); $('all').onclose = () => { $('wall').replaceChildren(); dirty = true; };
 
 /* ---------- every film, live ---------- */
-let tray, next = 0; const mini = document.createElement('canvas'), held = document.createElement('canvas');
+let next = 0;
 function preview() {
-  const at = performance.now(), wall = $('all').open, root = $(wall ? 'wall' : 'films'), s = source(), [w, h] = sizeOf(s);
-  if (at < next || !w || !lab || rec || busy || !wall && !$('tune').hidden) return;
+  const at = performance.now(), wall = $('all').open, root = $(wall ? 'wall' : 'films'), s = source(), [w] = sizeOf(s);
+  if (at < next || !w || !lab || rec || busy || taking || !wall && (!$('tune').hidden || fed !== s)) return;
   const box = root.getBoundingClientRect(), still = edit?.kind === 'photo' && edit.url + shapeNow();
   // Only films in view, and with an opened photo only those that have changed.
   const cells = [...root.querySelectorAll('canvas')].filter(c => { const r = c.getBoundingClientRect(); if (r.right < box.left || r.left > box.right || r.bottom < box.top || r.top > box.bottom) return false; c.now = tuneOf(c.film); return !still || c.done !== still + JSON.stringify(c.now); });
   next = at + 125; if (!cells.length) return;
-  const k = Math.min(devicePixelRatio || 1, 2), cw = Math.round(cells[0].clientWidth * k), ch = Math.round(cells[0].clientHeight * k), across = Math.min(cells.length, Math.floor(2048 / cw)); if (!cw || !ch) return;
+  const k = Math.min(devicePixelRatio || 1, 2), cw = Math.round(cells[0].clientWidth * k), ch = Math.round(cells[0].clientHeight * k); if (!cw || !ch) return;
   const f = crop(), [x, y, fw, fh] = f.crop, want = cw / ch, have = f.w / f.h, pw = Math.min(1, want / have) * fw, ph = Math.min(1, have / want) * fh;
-  if (mini.width !== cw || mini.height !== ch) { mini.width = cw; mini.height = ch; }
-  const g = mini.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); if (!edit && facing === 'user') g.setTransform(-1, 0, 0, 1, cw, 0);
-  g.drawImage(s, (x + (fw - pw) / 2) * w, (y + (fh - ph) / 2) * h, pw * w, ph * h, 0, 0, cw, ch);
-  try { if (!tray) { const made = tray = new Lab(); made.canvas.addEventListener('webglcontextlost', () => { if (tray === made) tray = null; for (const c of document.querySelectorAll('[data-film] canvas')) c.done = ''; next = 0; }); } } catch (e) { console.warn('previews:', e); next = Infinity; return; }
-  if (!tray.sheet(mini, cells.map(c => ({ look: c.film, tune: c.now })), cw, ch, across)) return;
-  // Through one plain canvas first: copying from the graphics chip once is much quicker than once per film.
-  held.width = tray.canvas.width; held.height = tray.canvas.height; held.getContext('2d').drawImage(tray.canvas, 0, 0);
-  cells.forEach((c, i) => { if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; } c.getContext('2d').drawImage(held, i % across * cw, Math.floor(i / across) * ch, cw, ch, 0, 0, cw, ch); c.done = still && still + JSON.stringify(c.now); });
+  const fresh = fed !== s || wall && !still; fed = s;
+  const ok = lab.sheet(fresh ? s : null, cells.map(c => ({ look: c.film, tune: c.now })), cw, ch, { crop: [x + (fw - pw) / 2, y + (fh - ph) / 2, pw, ph], mirror: !edit && facing === 'user' }, (i, image) => {
+    const c = cells[i]; if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; } c.getContext('2d').putImageData(image, 0, 0); c.done = still && still + JSON.stringify(c.now);
+  });
+  if (!ok) fed = null;
   next = at + Math.max(wall ? 66 : 125, (performance.now() - at) * (wall ? 3 : 6));   // slower phones get fewer updates, never a slower viewfinder
 }
 
@@ -218,15 +215,30 @@ for (const i of ['mPhoto', 'mVideo']) $(i).onchange = () => { mine.mode = $(i).v
 /* ---------- taking it ---------- */
 const jpeg = canvas => new Promise((ok, no) => canvas.toBlob(b => b ? ok(b) : no(Error('no picture')), 'image/jpeg', .93));
 async function small(el) { const [w, h] = sizeOf(el), c = document.createElement('canvas'), k = Math.min(w, h); c.width = c.height = 240; c.getContext('2d').drawImage(el, (w - k) / 2, (h - k) / 2, k, k, 0, 0, 240, 240); return new Promise(r => c.toBlob(r, 'image/jpeg', .8)); }
-function develop(el) {   // full size, on a second canvas so the viewfinder never flickers
-  const f = crop(), k = Math.min(1, Math.sqrt(MAX / (f.w * f.h))), d = dark ??= new Lab();
-  d.look(film(), tune()); d.stamp(mine.stamp ? edit?.date || new Date() : null);
-  if (!d.draw(el, Math.round(f.w * k), Math.round(f.h * k), { crop: f.crop, seed: Math.random() })) throw Error('not drawn');
-  return d.canvas;
+const pause = ms => new Promise(r => setTimeout(r, ms));
+// Full size, on a second canvas so the viewfinder never flickers. A phone short of memory gives back nothing, or black, so every photo is checked, and made again, smaller if need be.
+async function develop(el) {
+  const date = mine.stamp ? edit?.date || new Date() : null, look = film(), t = tune(), seed = Math.random(); let why;
+  for (const part of [1, 1, .6, .35]) {
+    try {
+      if (!sizeOf(el)[0]) throw Error('camera stopped');
+      if (dark?.g.isContextLost()) dark = null;
+      const f = crop(), k = Math.min(1, Math.sqrt(MAX / (f.w * f.h))) * part, w = Math.round(f.w * k), h = Math.round(f.h * k), d = dark ??= new Lab(), check = (w, h) => { const bad = d.fault(w, h); if (bad) throw Error(bad); };
+      d.look(look, t); d.stamp(date); if (!d.draw(el, w, h, { crop: f.crop, seed })) throw Error('no picture'); check(w, h);
+      const blob = await jpeg(d.canvas); check(w, h);
+      const s = 480 / Math.min(w, h), sw = Math.round(w * s), sh = Math.round(h * s); d.draw(null, sw, sh, { crop: f.crop, seed }); const thumb = await small(d.canvas); check(sw, sh);
+      d.rest(); return { kind: 'photo', blob, thumb, w, h, less: part < 1 };
+    } catch (e) { why = e; console.warn('photo:', e.message); dark?.g.getExtension('WEBGL_lose_context')?.loseContext(); dark = null; await pause(150); }
+  }
+  throw why;
 }
-async function photo() {
+// Quick taps wait their turn, so the phone never has to hold two full-size pictures.
+let taking = 0, line = Promise.resolve();
+function photo() {
+  if (taking > 5) return; taking++;
   document.body.classList.remove('snap'); void $('blink').offsetWidth; document.body.classList.add('snap');
-  const c = develop(cam); await add({ kind: 'photo', blob: await jpeg(c), thumb: await small(c), w: c.width, h: c.height });
+  line = line.then(async () => { const { less, ...shot } = await develop(cam); await add(shot); if (less) note('Your phone is low on memory, so that photo is smaller.', 6000); })
+    .catch(e => { console.error(e); note(`That photo could not be taken (${e.message}). Close other apps, then try again.`, 9000); }).finally(() => { taking--; });
 }
 const TYPES = ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=h264,opus', 'video/webm;codecs=vp9,opus', 'video/webm'];
 let awake; const stayAwake = async () => { try { awake = await navigator.wakeLock?.request('screen'); } catch {} }, relax = () => { awake?.release().catch(() => {}); awake = null; };
@@ -256,7 +268,7 @@ $('shutter').onclick = async () => {
   if (rec) return stop();
   if (counting) { clearInterval(counting); counting = 0; $('count').textContent = ''; return; }
   if (!cam.videoWidth || busy) return note($('say').hidden ? 'The camera is still starting.' : 'Turn on the camera first.');
-  const go = async () => { if (mine.mode === 'video') return record(); try { await photo(); } catch (e) { console.error(e); note('That photo could not be taken. Try again.'); } };
+  const go = () => { if (mine.mode === 'video') return record(); photo(); };
   if (!delay) return go();
   let n = delay; $('count').textContent = n;
   counting = setInterval(() => { $('count').textContent = --n || ''; if (!n) { clearInterval(counting); counting = 0; go(); } }, 1000);
@@ -284,9 +296,9 @@ $('cancel').onclick = () => { if (edit?.job) edit.job.abort(); else { closeEdit(
 async function keepEdit() {
   if (busy) return; busy = true; $('shutter').disabled = true; const e = edit; drawMode();
   try {
-    if (e.kind === 'photo') { const c = develop(e.el); await add({ kind: 'photo', blob: await jpeg(c), thumb: await small(c), w: c.width, h: c.height }); }
+    if (e.kind === 'photo') { const { less, ...shot } = await develop(e.el); await add(shot); }
     else {
-      e.job = new AbortController(); e.el.pause(); stayAwake(); const f = crop(), size = movieSize(f), d = dark ??= new Lab(); d.look(film(), tune()); d.stamp(mine.stamp ? e.date : null);
+      e.job = new AbortController(); e.el.pause(); stayAwake(); if (dark?.g.isContextLost()) dark = null; const f = crop(), size = movieSize(f), d = dark ??= new Lab(); d.look(film(), tune()); d.stamp(mine.stamp ? e.date : null);
       note('Developing 0%', 0); const thumb = await small(lab.canvas);
       const blob = await Video.develop(e.file, d, size, f.crop, p => note(`Developing ${Math.round(p * 100)}%. Keep Grainy open.`, 0), e.job.signal);
       if (e.job.signal.aborted) throw Object.assign(Error(), { code: 'cancelled' });
@@ -295,9 +307,9 @@ async function keepEdit() {
     busy = false; closeEdit(); note('Added to your roll.');
   } catch (x) {
     const off = x.code === 'cancelled' || e.job?.signal.aborted; e.job = null; if (!off) console.error(x);
-    e.el.play?.().catch?.(() => {}); note(off ? 'Stopped.' : e.kind === 'video' ? 'This phone could not develop that video. Try a shorter one.' : 'That photo could not be developed. Try again.', 6000);
+    e.el.play?.().catch?.(() => {}); note(off ? 'Stopped.' : e.kind === 'video' ? 'This phone could not develop that video. Try a shorter one.' : `That photo could not be developed (${x.message}). Close other apps, then try again.`, 6000);
   }
-  busy = false; $('shutter').disabled = false; relax(); drawMode();
+  dark?.rest(); busy = false; $('shutter').disabled = false; relax(); drawMode();
 }
 
 /* ---------- the roll: shots wait here until they are saved ---------- */
@@ -305,8 +317,14 @@ let roll = []; const urls = new Map(), url = (id, blob) => { if (!urls.has(id)) 
 // Kept as plain bytes in 8 MB pieces, because Safari can lose stored Blobs and a long video is too big to read whole.
 // The pieces go in first and the shot's own row last, so a row always means a complete file.
 const PIECE = 8 * 2 ** 20;
-let opening; const db = () => opening ??= new Promise((ok, no) => { const r = indexedDB.open('grainy', 1); r.onupgradeneeded = () => { r.result.createObjectStore('roll', { keyPath: 'id' }); r.result.createObjectStore('files'); }; r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
-const store = async (names, mode, work) => { const t = (await db()).transaction(names, mode), q = work(...names.map(n => t.objectStore(n))); return new Promise((ok, no) => { t.oncomplete = () => ok(q?.result); t.onerror = t.onabort = () => no(t.error); }); };
+let opening; const db = () => opening ??= new Promise((ok, no) => { const r = indexedDB.open('grainy', 1); r.onupgradeneeded = () => { r.result.createObjectStore('roll', { keyPath: 'id' }); r.result.createObjectStore('files'); }; r.onsuccess = () => { r.result.onclose = () => { opening = null; }; ok(r.result); }; r.onerror = () => no(r.error); });
+// An iPhone can cut the connection to storage while the app is in the background, so a failure is tried again on a new one.
+async function store(names, mode, work) {
+  for (let n = 0; ; n++) {
+    try { const t = (await db()).transaction(names, mode), q = work(...names.map(n => t.objectStore(n))); return await new Promise((ok, no) => { t.oncomplete = () => ok(q?.result); t.onerror = t.onabort = () => no(t.error); }); }
+    catch (e) { if (n > 1 || e?.name === 'QuotaExceededError') throw e; console.warn('storage:', e?.name, e?.message); const old = opening; opening = null; old?.then(d => d.close(), () => {}); await pause(100 + n * 400); }
+  }
+}
 const row = ({ blob, thumb, ...s }) => s;   // the thumbnail is kept in it as bytes, in `small`
 async function keepShot(s) {
   s.type = s.blob.type; s.pieces = Math.ceil(s.blob.size / PIECE); s.small = await s.thumb.arrayBuffer();
@@ -331,7 +349,7 @@ async function add(shot) {
   Object.assign(shot, { type: shot.blob.type, id: Date.now() * 100 + count++ % 100, saved: false, name: `Grainy ${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())} ${two(now.getHours())}.${two(now.getMinutes())}.${two(now.getSeconds())}-${two(count % 100)}.${shot.kind === 'photo' ? 'jpg' : shot.blob.type.includes('webm') ? 'webm' : 'mp4'}`, film: film().name });
   roll.unshift(shot); drawRoll();
   storing++; $('rollGo').ariaBusy = 'true';
-  try { await keepShot(shot); } catch (e) { console.warn('roll:', e); erase(shot.id).catch(() => {}); note(`${e?.name === 'QuotaExceededError' ? 'Your phone is low on space' : 'Grainy couldn’t keep a copy'}. Save this before you close the app.`, 9000); }
+  try { await keepShot(shot); } catch (e) { console.warn('roll:', e); erase(shot.id).catch(() => {}); note(`${e?.name === 'QuotaExceededError' ? 'Your phone is low on space' : `Grainy couldn’t keep a copy (${e?.name || 'unknown'})`}. Save this before you close the app.`, 9000); }
   if (!--storing) $('rollGo').ariaBusy = 'false';
 }
 const waiting = () => roll.filter(s => !s.saved), BATCH = 20;
@@ -391,7 +409,8 @@ drawFilms(); drawMode(); drawRoll();
 document.querySelector('#films [aria-selected=true]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
 recall().catch(e => console.warn('roll:', e));
 try { lab = new Lab($('finder')); loop(); start(); } catch (e) { console.error(e); tell('This browser can’t show film looks', 'Grainy needs iOS 15 or later, or an up-to-date Chrome.', ''); }
-$('finder').addEventListener('webglcontextlost', e => { e.preventDefault(); if (!rec) location.reload(); });
+// The phone took the graphics away. Start again, once everything taken is safely stored.
+$('finder').addEventListener('webglcontextlost', e => { e.preventDefault(); if (rec) stop(); const again = () => rec || busy || taking || storing ? setTimeout(again, 200) : location.reload(); again(); });
 if (ios && !home) setTimeout(() => { if ($('say').hidden) note('For the full screen: tap Share, then Add to Home Screen.', 6000); }, 4000);
 offline().catch(e => console.warn('offline:', e));
 }

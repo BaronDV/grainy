@@ -143,50 +143,67 @@ void main(){
       const blur = make(BLUR), { prog, loc } = make(FRAG); g.useProgram(prog);
       g.bindBuffer(g.ARRAY_BUFFER, g.createBuffer()); g.bufferData(g.ARRAY_BUFFER, new Float32Array([0, 0, 2, 0, 0, 2]), g.STATIC_DRAW); g.enableVertexAttribArray(0); g.vertexAttribPointer(0, 2, g.FLOAT, false, 0, 0);
       const tex = (unit, kind) => { const x = g.createTexture(); g.activeTexture(g.TEXTURE0 + unit); g.bindTexture(kind, x); for (const k of ['WRAP_S', 'WRAP_T', 'WRAP_R']) g.texParameteri(kind, g['TEXTURE_' + k], g.CLAMP_TO_EDGE); g.texParameteri(kind, g.TEXTURE_MIN_FILTER, g.LINEAR); g.texParameteri(kind, g.TEXTURE_MAG_FILTER, g.LINEAR); return x; };
-      tex(0, g.TEXTURE_2D); tex(2, g.TEXTURE_2D);
-      const haze = [0, 1].map(() => ({ t: tex(3, g.TEXTURE_2D), f: g.createFramebuffer() }));
+      const mist = () => ({ key: '', both: [0, 1].map(() => ({ t: tex(3, g.TEXTURE_2D), f: g.createFramebuffer() })) }), img = tex(0, g.TEXTURE_2D); tex(2, g.TEXTURE_2D);
       g.uniform1i(loc.img, 0); g.uniform1i(loc.lut, 1); g.uniform1i(loc.mark, 2); g.uniform1i(loc.haze, 3);
-      Object.assign(this, { canvas, g, prog, loc, blur, haze, hazeKey: '', table: tex(1, g.TEXTURE_3D), kept: new Map(), tex, maxSize: g.getParameter(g.MAX_TEXTURE_SIZE) });
+      Object.assign(this, { canvas, g, prog, loc, blur, tex, img, mist: mist(), little: mist(), kept: new Map(), maxSize: g.getParameter(g.MAX_TEXTURE_SIZE) });
       this.look(LOOKS[0]); this.stamp(null);
     }
     // With a key, a smaller colour table is kept for that film, so many films can take turns quickly.
-    look(look, tune, key) {
-      const { g, loc } = this, t = { ...TUNE, ...look.tune, ...tune };
-      g.activeTexture(g.TEXTURE1); let old = key && this.kept.get(key); const sign = key && JSON.stringify(t), N = key ? 17 : 33;
-      if (key && !old) this.kept.set(key, old = { table: this.tex(1, g.TEXTURE_3D) });
-      g.bindTexture(g.TEXTURE_3D, key ? old.table : this.table);
-      if (!key || old.sign !== sign) { g.texImage3D(g.TEXTURE_3D, 0, g.RGBA8, N, N, N, 0, g.RGBA, g.UNSIGNED_BYTE, bake(look, t, N)); if (key) old.sign = sign; }
+    look(look, tune, key = '') {
+      const { g, loc } = this, t = { ...TUNE, ...look.tune, ...tune }, sign = JSON.stringify(t), N = key ? 17 : 33;
+      let table = this.kept.get(key); g.activeTexture(g.TEXTURE1);
+      if (!table) this.kept.set(key, table = { t: this.tex(1, g.TEXTURE_3D) }); else g.bindTexture(g.TEXTURE_3D, table.t);
+      if (table.sign !== sign || !key && table.look !== look) { g.texImage3D(g.TEXTURE_3D, 0, g.RGBA8, N, N, N, 0, g.RGBA, g.UNSIGNED_BYTE, bake(look, t, N)); table.sign = sign; table.look = look; }
+      if (!key) this.now = [look, t];
       g.uniform1f(loc.grain, [0, .045, .085, .135][t.grain] * (look.mono ? 1.15 : 1)); g.uniform1f(loc.big, 1 + t.size * .45); g.uniform1f(loc.glow, this.glow = t.glow * .07); g.uniform1f(loc.vig, t.vignette * .11); g.uniform1f(loc.bw, look.mono ? 1 : 0);
     }
     stamp(date) {
       this.mark = date && stamp(date);
       if (this.mark) { const g = this.g; g.activeTexture(g.TEXTURE2); g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, this.mark); }
     }
-    spread(w, h, crop) {
-      const { g, blur: { prog, loc }, haze: [a, b] } = this, k = 240 / Math.max(w, h), W = Math.max(1, Math.round(w * k)), H = Math.max(1, Math.round(h * k));
+    room({ t, f }, w, h) { const { g } = this; g.bindTexture(g.TEXTURE_2D, t); g.texImage2D(g.TEXTURE_2D, 0, g.RGBA8, w, h, 0, g.RGBA, g.UNSIGNED_BYTE, null); g.bindFramebuffer(g.FRAMEBUFFER, f); g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, t, 0); }
+    spread(w, h, crop, mist = this.mist) {
+      const { g, blur: { prog, loc } } = this, [a, b] = mist.both, k = 240 / Math.max(w, h), W = Math.max(1, Math.round(w * k)), H = Math.max(1, Math.round(h * k));
       g.activeTexture(g.TEXTURE3);
-      if (this.hazeKey !== W + 'x' + H) { this.hazeKey = W + 'x' + H; for (const { t, f } of [a, b]) { g.bindTexture(g.TEXTURE_2D, t); g.texImage2D(g.TEXTURE_2D, 0, g.RGBA8, W, H, 0, g.RGBA, g.UNSIGNED_BYTE, null); g.bindFramebuffer(g.FRAMEBUFFER, f); g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, t, 0); } }
+      if (mist.key !== W + 'x' + H) { mist.key = W + 'x' + H; this.room(a, W, H); this.room(b, W, H); }
       g.useProgram(prog); g.viewport(0, 0, W, H);
       g.bindTexture(g.TEXTURE_2D, null); g.bindFramebuffer(g.FRAMEBUFFER, a.f); g.uniform1i(loc.img, 0); g.uniform4fv(loc.crop, crop); g.uniform2f(loc.along, crop[2] / W, 0); g.uniform2f(loc.across, 0, crop[3] / H); g.drawArrays(g.TRIANGLES, 0, 3);
       g.bindTexture(g.TEXTURE_2D, a.t); g.bindFramebuffer(g.FRAMEBUFFER, b.f); g.uniform1i(loc.img, 3); g.uniform4f(loc.crop, 0, 1, 1, -1); g.uniform2f(loc.along, 0, 1 / H); g.uniform2f(loc.across, 0, 0); g.drawArrays(g.TRIANGLES, 0, 3);
       g.bindFramebuffer(g.FRAMEBUFFER, null); g.bindTexture(g.TEXTURE_2D, b.t); g.useProgram(this.prog);
     }
-    load(source, w, h) {
-      const { g, canvas } = this; if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
-      g.activeTexture(g.TEXTURE0); try { g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, source); return true; } catch { return false; }
+    take(source) { const { g } = this; g.activeTexture(g.TEXTURE0); try { g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, source); return true; } catch { return false; } }
+    // What went wrong with the last drawing, if anything. A phone short of memory says nothing by itself: the picture is just black or too small.
+    fault(w, h) {
+      const { g } = this; if (g.isContextLost()) return 'graphics stopped'; if (g.drawingBufferWidth !== w || g.drawingBufferHeight !== h) return 'picture too big';
+      for (let n = 0, e; n < 9 && (e = g.getError()); n++) if (e === g.OUT_OF_MEMORY) return 'out of memory';
     }
-    // The same picture on many films, each in its own w × h cell, `across` to a row. films: [{ look, tune }].
-    sheet(source, films, w, h, across) {
-      const { g, loc } = this, H = h * Math.ceil(films.length / across); if (!this.load(source, w * across, H)) return false;
-      this.spread(w, h, [0, 0, 1, 1]);
-      g.uniform4f(loc.crop, 0, 0, 1, 1); g.uniform2f(loc.size, w, h); g.uniform1f(loc.mirror, 0); g.uniform4f(loc.at, 0, 0, 0, 0);
-      films.forEach(({ look, tune }, i) => { this.look(look, tune, look.id); g.uniform1f(loc.grain, 0); g.viewport(i % across * w, H - (Math.floor(i / across) + 1) * h, w, h); g.drawArrays(g.TRIANGLES, 0, 3); });
+    rest() { const { g, canvas } = this; canvas.width = canvas.height = 1; g.activeTexture(g.TEXTURE0); g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, 1, 1, 0, g.RGBA, g.UNSIGNED_BYTE, null); }   // a full-size picture takes a lot of memory
+    // The same picture on many films, as small w × h images: put(number, image) gets them one by one. films: [{ look, tune }].
+    // Works beside the canvas, from the picture already loaded unless there is a new source.
+    sheet(source, films, w, h, { crop: [x, y, cw, ch], mirror }, put) {
+      const { g, loc, blur } = this, across = Math.max(1, Math.min(films.length, Math.floor(2048 / w))), W = w * across, H = h * Math.ceil(films.length / across), own = this.now;
+      if (source && !this.take(source)) return false;
+      const s = this.small ??= { one: { t: this.tex(3, g.TEXTURE_2D), f: g.createFramebuffer() }, all: { t: this.tex(3, g.TEXTURE_2D), f: g.createFramebuffer() }, image: null };
+      g.activeTexture(g.TEXTURE3);
+      if (s.image?.width !== w || s.image.height !== h) { this.room(s.one, w, h); s.image = new ImageData(w, h); }
+      if (s.W !== W || s.H !== H) { this.room(s.all, W, H); s.W = W; s.H = H; s.bytes = new Uint8Array(W * H * 4); }
+      // Shrink it once, averaging, so fine detail doesn't flicker.
+      g.bindTexture(g.TEXTURE_2D, null); g.useProgram(blur.prog); g.bindFramebuffer(g.FRAMEBUFFER, s.one.f); g.viewport(0, 0, w, h); g.uniform1i(blur.loc.img, 0);
+      g.uniform4f(blur.loc.crop, mirror ? x + cw : x, y + ch, mirror ? -cw : cw, -ch); g.uniform2f(blur.loc.along, cw / w / 8, 0); g.uniform2f(blur.loc.across, 0, ch / h); g.drawArrays(g.TRIANGLES, 0, 3);
+      g.activeTexture(g.TEXTURE0); g.bindTexture(g.TEXTURE_2D, s.one.t); this.spread(w, h, [0, 0, 1, 1], this.little);
+      g.bindFramebuffer(g.FRAMEBUFFER, s.all.f); g.uniform4f(loc.crop, 0, 0, 1, 1); g.uniform2f(loc.size, w, h); g.uniform1f(loc.mirror, 0); g.uniform4f(loc.at, 0, 0, 0, 0);
+      films.forEach(({ look, tune }, i) => { this.look(look, tune, look.id); g.uniform1f(loc.grain, 0); g.viewport(i % across * w, Math.floor(i / across) * h, w, h); g.drawArrays(g.TRIANGLES, 0, 3); });
+      g.readPixels(0, 0, W, H, g.RGBA, g.UNSIGNED_BYTE, s.bytes);
+      g.bindFramebuffer(g.FRAMEBUFFER, null); g.activeTexture(g.TEXTURE0); g.bindTexture(g.TEXTURE_2D, this.img); this.look(...own);
+      if (g.isContextLost()) return false;
+      films.forEach((f, i) => { for (let r = 0; r < h; r++) { const from = ((Math.floor(i / across) * h + h - 1 - r) * W + i % across * w) * 4; s.image.data.set(s.bytes.subarray(from, from + w * 4), r * w * 4); } put(i, s.image); });   // the graphics chip counts rows from the bottom
       return true;
     }
-    // crop: [x, y, w, h] as parts of the picture, 0 to 1. The canvas is w × h pixels.
+    // crop: [x, y, w, h] as parts of the picture, 0 to 1. The canvas is w × h pixels. With no source, the last picture again.
     draw(source, w, h, { crop = [0, 0, 1, 1], mirror = false, seed = .37 } = {}) {
-      const { g, loc, mark } = this;
-      if (!this.load(source, w, h)) return false;
+      const { g, loc, mark, canvas } = this;
+      if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+      if (source && !this.take(source)) return false;
       if (this.glow) this.spread(w, h, crop);
       g.viewport(0, 0, w, h);
       const mh = Math.min(w, h) * .062, mw = mark ? mh * mark.width / mark.height : 0, pad = Math.min(w, h) * .045;

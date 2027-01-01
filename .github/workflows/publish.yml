@@ -15,6 +15,7 @@ jobs:
           - { name: looks and photos, run: node tests/run.js looks && node tests/run.js shoot }
           - { name: video, run: node tests/run.js movie }
           - { name: files and screens, run: node tests/run.js files }
+          - { name: short of memory, run: node tests/run.js faults }
           - { name: Safari engine, run: node tests/run.js safari, safari: true }
     name: ${{ matrix.name }}
     env: { CHANNEL: chrome }   # the runner's own Chrome, which can make H.264 video

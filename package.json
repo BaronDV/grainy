@@ -1,0 +1,6 @@
+{
+  "name": "grainy",
+  "private": true,
+  "scripts": { "test": "node tests/run.js" },
+  "devDependencies": { "playwright": "1.63.0" }
+}

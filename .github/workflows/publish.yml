@@ -1,0 +1,48 @@
+name: Test and publish
+on:
+  push: { branches: [main] }
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: { group: publish, cancel-in-progress: true }
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: photos, run: node tests/run.js shoot }
+          - { name: video, run: node tests/run.js movie }
+          - { name: files and screens, run: node tests/run.js files }
+          - { name: Safari engine, run: node tests/run.js safari, safari: true }
+    name: ${{ matrix.name }}
+    env: { CHANNEL: chrome }   # the runner's own Chrome, which can make H.264 video
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - run: npm install --no-audit --no-fund
+      - run: sudo apt-get update -q && sudo apt-get install -yq ffmpeg
+      - if: matrix.safari
+        run: npx playwright install --with-deps webkit
+      - run: ${{ matrix.run }}
+  publish:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions: { pages: write, id-token: write, contents: read }
+    environment: { name: github-pages, url: '${{ steps.site.outputs.page_url }}' }
+    steps:
+      - uses: actions/checkout@v7
+      - name: Collect the site
+        run: |
+          mkdir site
+          cp -r *.html *.css *.webmanifest fonts icons lib site/
+          cp app.js film.js video.js sw.js site/
+          sed -i "s/VERSION = 'dev'/VERSION = '${GITHUB_SHA::12}'/" site/sw.js
+          grep -q "${GITHUB_SHA::12}" site/sw.js
+      - uses: actions/upload-pages-artifact@v5
+        with: { path: site, name: 'site-${{ github.run_attempt }}' }   # a new name each try, so a failed publish can be run again
+      - id: site
+        uses: actions/deploy-pages@v5
+        with: { artifact_name: 'site-${{ github.run_attempt }}' }

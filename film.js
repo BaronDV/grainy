@@ -102,18 +102,22 @@ precision highp float; precision highp sampler3D;
 in vec2 uv; out vec4 o;
 uniform sampler2D img, mark, haze; uniform sampler3D lut; uniform vec4 crop, at; uniform vec2 size; uniform float mirror, grain, big, glow, vig, seed, bw;
 float hash(vec2 q){ vec3 a = fract(vec3(q.xyx) * .1031 + seed); a += dot(a, a.yzx + 33.33); return fract((a.x + a.y) * a.z); }
+// The picture at a point. Made smaller, as in the viewfinder, each dot is the average of four, or edges look jagged.
+vec3 see(vec2 q){ vec2 at = crop.xy + q * crop.zw, px = crop.zw / size * .25; if (crop.w * float(textureSize(img, 0).y) < size.y * 1.3) return texture(img, at).rgb;
+  return (texture(img, at + px).rgb + texture(img, at - px).rgb + texture(img, at + vec2(px.x, -px.y)).rgb + texture(img, at + vec2(-px.x, px.y)).rgb) * .25; }
 float noise(vec2 q){ vec2 i = floor(q), f = fract(q); f = f * f * (3. - 2. * f); return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
 void main(){
   vec2 q = vec2(mix(uv.x, 1. - uv.x, mirror), uv.y);
-  vec3 c = texture(img, crop.xy + q * crop.zw).rgb;
+  vec3 c = see(q);
   if (glow > 0.) { vec3 h = texture(haze, vec2(q.x, 1. - q.y)).rgb; c = sqrt(mix(c * c, h * h, glow)); }   // like a mist filter: some of the light spreads
   vec2 d = uv - .5; c *= 1. - vig * smoothstep(.12, .62, dot(d, d) * 1.25);
   float n = float(textureSize(lut, 0).x); c = texture(lut, clamp(c, 0., 1.) * ((n - 1.) / n) + .5 / n).rgb;
   if (grain > 0.) {
-    vec2 g = uv * size / (max(size.x, size.y) / 1500. * big);
+    float cell = max(size.x, size.y) / 2400. * big;   // fine, like real film. Finer than the screen can show, it looks fainter.
+    vec2 g = uv * size / max(cell, 1.);
     float y = dot(c, vec3(.3, .59, .11)), speck = (noise(g) * .55 + noise(g * 2.03 + 17.) * .45 - .5) * 2.;
     vec3 tint = mix(vec3(noise(g * 1.3 + 41.), noise(g * 1.3 + 83.), noise(g * 1.3 + 127.)) - .5, vec3(0), bw);
-    c += (speck + tint * .35) * grain * (.35 + 2.6 * y * (1. - y));
+    c += (speck + tint * .14) * grain * min(1., .25 + .75 * cell) * (.35 + 2.6 * y * (1. - y));
   }
   vec2 s = (uv - at.xy) / at.zw;
   if (at.z > 0. && s.x > 0. && s.x < 1. && s.y > 0. && s.y < 1.) { vec4 m = texture(mark, s); c = mix(c, m.rgb, m.a * .92); }
@@ -180,11 +184,13 @@ void main(){
       g.uniform4f(loc.crop, mirror ? x + cw : x, y + ch, mirror ? -cw : cw, -ch); g.uniform2f(loc.along, cw / w / 8, 0); g.uniform2f(loc.across, 0, ch / h); g.drawArrays(g.TRIANGLES, 0, 3);
     }
     target(w, h) { const { g } = this, x = { t: this.tex(3, g.TEXTURE_2D), f: g.createFramebuffer() }; if (w) this.room(x, w, h); return x; }
-    // Is the loaded picture nothing but black? An iPhone's camera sometimes hands over an empty picture.
-    black(crop) {
-      const { g } = this, N = 24, to = this.peek ??= this.target(N, N), b = new Uint8Array(N * N * 4); this.shrink(to, N, N, crop); g.readPixels(0, 0, N, N, g.RGBA, g.UNSIGNED_BYTE, b); g.bindFramebuffer(g.FRAMEBUFFER, null); g.useProgram(this.prog);
-      return b.every((v, i) => i % 4 === 3 || v < 4);
+    // The loaded picture, shrunk to 24 × 24 dots.
+    peek(crop) {
+      const { g } = this, N = 24, to = this.dots ??= this.target(N, N), b = new Uint8Array(N * N * 4); this.shrink(to, N, N, crop); g.readPixels(0, 0, N, N, g.RGBA, g.UNSIGNED_BYTE, b); g.bindFramebuffer(g.FRAMEBUFFER, null); g.useProgram(this.prog);
+      return b;
     }
+    // Is the loaded picture nothing but black? An iPhone's camera sometimes hands over an empty picture.
+    black(crop) { return this.peek(crop).every((v, i) => i % 4 === 3 || v < 4); }
     // The same picture on many films, as small w × h images: put(number, image) gets them one by one. films: [{ look, tune }].
     // Works beside the canvas, from the picture already loaded unless there is a new source.
     sheet(source, films, w, h, { crop, mirror }, put) {

@@ -8,7 +8,7 @@ const open = async init => { const t = await phone({ patch: { 'app.js': inside }
 const photos = page => page.evaluate(async () => { const out = []; for (const s of inner().roll) { s.blob = null; const i = await createImageBitmap(await inner().fileOf(s)), g = Object.assign(document.createElement('canvas'), { width: 16, height: 16 }).getContext('2d'); g.drawImage(i, 0, 0, 16, 16); const d = g.getImageData(0, 0, 16, 16).data; out.push([i.width, i.height, Math.round(d.reduce((n, v, k) => k % 4 < 3 ? n + v : n, 0) / 768)]); } return out; });
 const whole = (list, n, size = [853, 1280]) => { equal(list.map(p => p.slice(0, 2)), Array(n).fill(size), 'sizes'); assert(list.every(p => p[2] > 60), 'no black photo, got ' + JSON.stringify(list)); };
 const lose = which => `inner().${which}.g.getExtension('WEBGL_lose_context').loseContext()`;
-const empty = (page, times) => page.evaluate(times => { const old = HTMLCanvasElement.prototype.toBlob; let n = 0; HTMLCanvasElement.prototype.toBlob = function (f, ...a) { return this.width > 240 && n++ < times ? f(null) : old.call(this, f, ...a); }; }, times);
+const empty = (page, times) => page.evaluate(times => { const old = HTMLCanvasElement.prototype.toBlob; let n = 0; HTMLCanvasElement.prototype.toBlob = function (f, ...a) { return this.width !== this.height && n++ < times ? f(null) : old.call(this, f, ...a); }; }, times);
 module.exports = {
   'an iPhone that gives black the second time it is asked: the photo is what was in the viewfinder': async () => {
     const t = await open(black), { page } = t; await page.evaluate(() => { window.blackFor = 'others'; }); for (let i = 0; i < 3; i++) await page.click('#shutter'); await t.shots(3); whole(await photos(page), 3); await t.done();

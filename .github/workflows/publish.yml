@@ -13,6 +13,7 @@ jobs:
       matrix:
         include:
           - { name: looks and photos, run: node tests/run.js looks && node tests/run.js shoot }
+          - { name: real photos, run: node tests/run.js stills }
           - { name: video, run: node tests/run.js movie }
           - { name: files and screens, run: node tests/run.js files }
           - { name: short of memory, run: node tests/run.js faults asks }

@@ -32,12 +32,12 @@ function paint() {
   if (!w || !lab) return;
   const f = crop();
   // A paused camera, or one that is still waking up, gives black. The last real picture stays until there is a new one.
-  if (!edit && (asleep() || performance.now() < warm && (!lab.take(s) || lab.black(f.crop)))) { fed = null; return; }
+  if (!edit && (asleep() || (snapping || performance.now() < warm) && (!lab.take(s) || lab.black(f.crop)))) { fed = null; return; }
   if (!edit) warm = 0;
   const box = $('view').getBoundingClientRect(), fit = Math.min(box.width / f.w, box.height / f.h), cw = Math.floor(f.w * fit), ch = Math.floor(f.h * fit);
   let pw, ph;
   if (mine.mode === 'video' && !edit) [pw, ph] = rec?.size || movieSize(f);   // what is on screen is exactly what is recorded
-  else { const k = Math.min(Math.min(devicePixelRatio || 1, 2), 1600 / Math.max(cw, ch), Math.max(f.w, f.h) / Math.max(cw, ch)); pw = Math.round(cw * k); ph = Math.round(ch * k); }
+  else { const k = Math.min(Math.min(devicePixelRatio || 1, 3), 1600 / Math.max(cw, ch), Math.max(f.w, f.h) / Math.max(cw, ch)); pw = Math.round(cw * k); ph = Math.round(ch * k); }
   if (dirty) { lab.look(film(), tune()); lab.stamp(mine.stamp ? edit?.date || new Date() : null); dirty = false; }
   // Selfies look like a mirror on screen. For video only the screen is flipped, so words in the recording read correctly.
   const selfie = !edit && facing === 'user'; $('finder').classList.toggle('flipped', selfie && mine.mode === 'video');
@@ -71,7 +71,7 @@ async function wake() {
   if (warm) start();
 }
 async function start() {
-  const turn = ++starting; halt(); last = -1; warm = performance.now() + 3000;
+  const turn = ++starting; if (snapping) { await shots; if (turn !== starting) return; } halt(); last = -1; warm = performance.now() + 3000;
   if (!lab) return;
   if (!navigator.mediaDevices?.getUserMedia) return tell('The camera isn’t available here', ios ? 'Open this page in Safari, not inside another app. You can still open photos and videos from your phone.' : 'Open this page in Chrome or Safari. You can still open photos and videos from your phone.', '');
   const movie = mine.mode === 'video', video = { ...(lensId ? { deviceId: { exact: lensId } } : { facingMode: { ideal: facing } }), width: { ideal: movie ? 1920 : 4032 }, height: { ideal: movie ? 1080 : 3024 }, frameRate: { ideal: 30 } };
@@ -84,7 +84,7 @@ async function start() {
     stream = s; cam.srcObject = new MediaStream(s.getVideoTracks()); await cam.play().catch(() => {});
     $('say').hidden = true; if (!mine.met && !movie) { mine.met = true; keep(); note('Drag up or down on the picture to change brightness.', 6000); }
     const t = s.getVideoTracks()[0]; t.onended = () => { if (stream === s) edit || document.hidden ? halt() : start(); };
-    t.onmute = () => setTimeout(() => { if (stream === s && t.muted && !rec && !edit && !document.hidden) wake(); }, 800);
+    t.onmute = () => setTimeout(() => { if (stream === s && t.muted && !rec && !edit && !snapping && !document.hidden) wake(); }, 800);
     $('torch').hidden = !t.getCapabilities?.().torch; $('torch').setAttribute('aria-pressed', 'false');
     lenses = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput'); drawLens();
   } catch (e) {
@@ -230,26 +230,72 @@ function drawMode() {
 for (const i of ['mPhoto', 'mVideo']) $(i).onchange = () => { mine.mode = $(i).value; keep(); drawMode(); dirty = true; start(); };
 
 /* ---------- taking it ---------- */
-const jpeg = canvas => new Promise((ok, no) => canvas.toBlob(b => b ? ok(b) : no(Error('no picture')), 'image/jpeg', .93));
-async function small(el) { const [w, h] = sizeOf(el), c = document.createElement('canvas'), k = Math.min(w, h); c.width = c.height = 240; c.getContext('2d').drawImage(el, (w - k) / 2, (h - k) / 2, k, k, 0, 0, 240, 240); return new Promise(r => c.toBlob(r, 'image/jpeg', .8)); }
+const jpeg = canvas => new Promise((ok, no) => canvas.toBlob(b => b ? ok(b) : no(Error('no picture')), 'image/jpeg', .95));
+const SMALL = 480;   // sharp on a phone, where the roll shows them at about 430 dots
+async function small(el) { const [w, h] = sizeOf(el), c = document.createElement('canvas'), k = Math.min(w, h), g = c.getContext('2d'); c.width = c.height = SMALL; g.imageSmoothingQuality = 'high'; g.drawImage(el, (w - k) / 2, (h - k) / 2, k, k, 0, 0, SMALL, SMALL); return new Promise(r => c.toBlob(r, 'image/jpeg', .85)); }
 const pause = ms => new Promise(r => setTimeout(r, ms));
-// The photo is made from the picture that is in the viewfinder. Asking the camera for it a second time sometimes gives black on an iPhone.
+/* A real photo: the phone takes away noise, evens out the light and sharpens it. The frames of live video in the viewfinder get none of that. */
+const within = (p, ms) => Promise.race([p, pause(ms).then(() => { throw Error('too slow'); })]);
+// The greys of 24 × 24 dots, evened out, so that two pictures can be compared whatever their light. flat: there is nothing to compare.
+function greys(b) { const y = Array.from({ length: b.length / 4 }, (_, i) => b[i * 4] * .3 + b[i * 4 + 1] * .59 + b[i * 4 + 2] * .11), m = y.reduce((a, v) => a + v) / y.length, d = Math.hypot(...y.map(v => v - m)); return { flat: d / Math.sqrt(y.length) < 4, y: y.map(v => (v - m) / (d || 1)) }; }
+const alike = (a, b) => a.y.reduce((n, v, i) => n + v * b.y[i], 0);   // 1: the same picture
+let snapping = 0, shots = Promise.resolve(); const turns = {};   // turns: how each camera hands its photos over
+async function snap() {
+  const t = stream?.getVideoTracks()[0], [w, h] = sizeOf(cam);
+  if (!window.ImageCapture?.prototype.takePhoto || t?.readyState !== 'live' || t.failed > 1 || fed !== cam || asleep()) return null;
+  snapping++;
+  try {
+    const f = crop(), was = greys(lab.peek(f.crop)), from = new ImageCapture(t), { width = 0, height = 0 } = t.getSettings(), now = Math.max(width, height); let size;
+    if (now < 3900) { const c = await within(from.getPhotoCapabilities(), 1500).catch(() => null), W = Math.min(4032, c?.imageWidth?.max || 0), H = Math.min(3024, c?.imageHeight?.max || 0); if (Math.max(W, H) > now * 1.1 && Math.min(W, H)) size = { imageWidth: W, imageHeight: H }; }
+    return { blob: await within(from.takePhoto(size), 5000), f, was, w, h, key: [facing, lensId, w > h].join() };
+  } catch (e) { console.warn('real photo:', e.message); t.failed = e.message === 'too slow' ? 2 : (t.failed || 0) + 1; return null; }
+  finally { if (!--snapping && asleep() && !document.hidden) wake(); }
+}
+// A phone may hand its photo over sideways or mirrored. So it is compared with what was in the viewfinder, and turned to match. Gives a canvas with just the part that was in the viewfinder.
+async function upright({ blob, f, was, w, h, key }, part) {
+  const i = new Image(), from = URL.createObjectURL(blob);
+  try {
+    i.src = from; await within(i.decode(), 5000); const iw = i.naturalWidth, ih = i.naturalHeight, long = Math.max(w, h) / Math.min(w, h);
+    const place = q => { const [pw, ph] = q % 2 ? [ih, iw] : [iw, ih], [x, y, cw, ch] = frame(pw, ph, long).crop; return { pw, ph, x: (x + cw * f.crop[0]) * pw, y: (y + ch * f.crop[1]) * ph, w: cw * f.crop[2] * pw, h: ch * f.crop[3] * ph }; };
+    const draw = (pic, [q, flip], W, H) => {
+      const p = place(q), c = Object.assign(document.createElement('canvas'), { width: W, height: H }), g = c.getContext('2d'); g.imageSmoothingQuality = 'high';
+      g.scale(W / p.w, H / p.h); g.translate(p.pw / 2 - p.x, p.ph / 2 - p.y); if (flip) g.scale(-1, 1); g.rotate(q * Math.PI / 2); g.drawImage(pic, -iw / 2, -ih / 2, iw, ih); return c;
+    };
+    const k = 256 / Math.max(iw, ih), little = Object.assign(document.createElement('canvas'), { width: Math.round(iw * k), height: Math.round(ih * k) }), g = little.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(i, 0, 0, little.width, little.height);
+    const ways = [0, 1, 2, 3].filter(q => { const p = place(q); return p.pw >= p.ph === w >= h; }).flatMap(q => [[q, false], [q, true]]);
+    const score = way => alike(was, greys(draw(little, way, 24, 24).getContext('2d').getImageData(0, 0, 24, 24).data)), known = turns[key], usual = ways.find(x => String(x) === String(known)) || ways[0];
+    let way = usual;
+    if (!was.flat) { const first = score(usual), all = ways.map(x => [score(x), x]).sort((a, b) => b[0] - a[0]), best = all[0]; if (best[0] > first + .1) way = best[1]; if (best[0] < .35) throw Error('not the same picture'); if (best[0] > .6) turns[key] = way; }
+    else if (!known) throw Error('not sure which way is up');
+    const p = place(way[0]); if (p.w * p.h < f.w * f.h * .9) throw Error('smaller than the live picture');
+    const s = Math.min(1, Math.sqrt(MAX / (p.w * p.h)), lab.maxSize / Math.max(p.w, p.h)) * part; return draw(i, way, Math.round(p.w * s), Math.round(p.h * s));
+  } finally { i.src = ''; URL.revokeObjectURL(from); }
+}
+// Without a real photo, it is made from the picture that is in the viewfinder. Asking the camera for it a second time sometimes gives black on an iPhone.
 // A phone short of memory gives back nothing, so then it is made again, smaller if need be.
-async function develop(el) {
-  const date = mine.stamp ? edit?.date || new Date() : null, look = film(), t = tune(), seed = Math.random(); let why, waits = 0;
+const settings = () => ({ date: mine.stamp ? edit?.date || new Date() : null, look: film(), t: tune() });
+async function develop(el, { date, look, t } = settings(), still = null) {
+  const seed = Math.random(); let why, waits = 0;
   for (const part of [1, 1, .6, .35]) {
-    let c;
+    let c, real;
     try {
-      if (!sizeOf(el)[0]) throw Error('camera stopped');
-      let f = crop(), d = lab; if (lab.g.isContextLost()) { if (!dark || dark.g.isContextLost()) dark = new Lab(); d = dark; }   // the viewfinder is gone, but the camera may still be there
+      if (still) try { real = await upright(still, part); } catch (e) { console.warn('real photo:', e.message); still = null; }
+      if (!real && !sizeOf(el)[0]) throw Error('camera stopped');
+      let f = real ? { crop: [0, 0, 1, 1], w: real.width, h: real.height } : crop(), d = lab; if (lab.g.isContextLost()) { if (!dark || dark.g.isContextLost()) dark = new Lab(); d = dark; }   // the viewfinder is gone, but the camera may still be there
+      if (real) {
+        if (d === lab) fed = null; const good = d.take(real) && !d.black(f.crop); real.width = real.height = 0;
+        if (!good) { real = still = null; if (!sizeOf(el)[0]) throw Error('camera stopped'); f = crop(); }
+      }
+      if (!real) {
       if (d !== lab || fed !== el) { if (!d.take(el)) throw Error('no picture'); if (d === lab) fed = el; }
       while (waits < (asleep() ? 30 : 8) && (asleep() || d.black(f.crop))) { waits++; await pause(120); if (!sizeOf(el)[0]) throw Error('camera stopped'); f = crop(); if (d !== lab || fed !== el) d.take(el); }   // the viewfinder loads a new picture meanwhile
       if (el === cam && asleep()) throw Error('camera paused');
-      const k = Math.min(1, Math.sqrt(MAX / (f.w * f.h))) * part, w = Math.round(f.w * k), h = Math.round(f.h * k);
+      }
+      const k = real ? 1 : Math.min(1, Math.sqrt(MAX / (f.w * f.h))) * part, w = Math.round(f.w * k), h = Math.round(f.h * k);
       d.look(look, t); d.stamp(date); dirty = true; c = d.full(w, h, { crop: f.crop, seed });
-      const blob = await jpeg(c), thumb = await small(c); return { kind: 'photo', blob, thumb, w, h, less: part < 1, dark: waits > 7 };
+      const blob = await jpeg(c), thumb = await small(c); return { kind: 'photo', blob, thumb, w, h, edge: SMALL, film: look.name, less: part < 1, dark: waits > 7 };
     } catch (e) { why = e; console.warn('photo:', e.message); await pause(150); }
-    finally { if (c) c.width = c.height = 0; dark?.rest(); }   // a full-size picture takes a lot of memory
+    finally { for (const x of [c, real]) if (x) x.width = x.height = 0; dark?.rest(); }   // a full-size picture takes a lot of memory
   }
   throw why;
 }
@@ -258,7 +304,8 @@ let taking = 0, line = Promise.resolve();
 function photo() {
   if (taking > 5) return; taking++;
   document.body.classList.remove('snap'); void $('blink').offsetWidth; document.body.classList.add('snap');
-  line = line.then(async () => { const { less, dark, ...shot } = await develop(cam); await add(shot); if (dark) note('That photo is all black. Is something covering the camera?', 7000); else if (less) note('Your phone is low on memory, so that photo is smaller.', 6000); })
+  const how = settings(), still = shots = shots.then(snap);   // taken at once, and developed when it is its turn
+  line = line.then(async () => { const { less, dark, ...shot } = await develop(cam, how, await still); await add(shot); if (dark) note('That photo is all black. Is something covering the camera?', 7000); else if (less) note('Your phone is low on memory, so that photo is smaller.', 6000); })
     .catch(e => { console.error(e); note(`That photo could not be taken (${e.message}). Close other apps, then try again.`, 9000); }).finally(() => { taking--; });
 }
 const TYPES = ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=h264,opus', 'video/webm;codecs=vp9,opus', 'video/webm'];
@@ -367,7 +414,7 @@ async function recall() {
 let count = 0, storing = 0;
 async function add(shot) {
   const now = new Date(), two = n => String(n).padStart(2, '0');
-  Object.assign(shot, { type: shot.blob.type, id: Date.now() * 100 + count++ % 100, saved: false, name: `Grainy ${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())} ${two(now.getHours())}.${two(now.getMinutes())}.${two(now.getSeconds())}-${two(count % 100)}.${shot.kind === 'photo' ? 'jpg' : shot.blob.type.includes('webm') ? 'webm' : 'mp4'}`, film: film().name });
+  Object.assign(shot, { type: shot.blob.type, id: Date.now() * 100 + count++ % 100, saved: false, name: `Grainy ${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())} ${two(now.getHours())}.${two(now.getMinutes())}.${two(now.getSeconds())}-${two(count % 100)}.${shot.kind === 'photo' ? 'jpg' : shot.blob.type.includes('webm') ? 'webm' : 'mp4'}`, film: shot.film || film().name });
   roll.unshift(shot); drawRoll();
   storing++; $('rollGo').ariaBusy = 'true';
   try { await keepShot(shot); } catch (e) { console.warn('roll:', e); erase(shot.id).catch(() => {}); note(`${e?.name === 'QuotaExceededError' ? 'Your phone is low on space' : `Grainy couldn’t keep a copy (${e?.name || 'unknown'})`}. Save this before you close the app.`, 9000); }
@@ -410,7 +457,21 @@ $('drop').onclick = async () => { if (!sure) { $('drop').textContent = 'Delete f
 $('shot').onclose = () => { $('big').replaceChildren(); calm(); };
 $('shotDone').onclick = () => $('shot').close(); $('saveOne').onclick = () => save([seen], $('shotText'));
 for (const id of ['rollAlbum', 'shotAlbum']) $(id).onclick = () => show('album'); $('albumDone').onclick = () => $('album').close();
-$('rollGo').onclick = () => { drawRoll(); show('roll'); }; $('rollDone').onclick = () => $('roll').close();
+// Photos from older versions have a blurry little picture. Each gets a sharp one, the first time the roll is opened.
+let tidying = false;
+async function sharpen() {
+  if (tidying) return; tidying = true;
+  for (const s of [...roll]) if (s.kind === 'photo' && s.edge !== SMALL && s.small && $('roll').open) {
+    const had = !!s.blob, i = new Image(), from = URL.createObjectURL(await fileOf(s).catch(() => new Blob()));
+    try {
+      i.src = from; await i.decode(); const thumb = await small(i); if (!thumb || !roll.includes(s)) continue;
+      s.thumb = thumb; s.small = await thumb.arrayBuffer(); s.edge = SMALL; await store(['roll'], 'readwrite', r => r.put(row(s)));
+      const k = 't' + s.id; URL.revokeObjectURL(urls.get(k)); urls.delete(k); for (const i of [$('shots').children[roll.indexOf(s)]?.firstChild, roll[0] === s && $('last')]) if (i) i.src = url(k, thumb);
+    } catch (e) { console.warn('small picture:', e.message); } finally { i.src = ''; URL.revokeObjectURL(from); if (!had) s.blob = null; }
+  }
+  tidying = false;
+}
+$('rollGo').onclick = () => { drawRoll(); show('roll'); sharpen(); }; $('rollDone').onclick = () => $('roll').close();
 $('saveAll').onclick = () => save(waiting().slice(0, BATCH), $('rollText')); $('clear').onclick = () => remove(roll.filter(s => s.saved));
 
 /* ---------- starting up ---------- */

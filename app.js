@@ -13,7 +13,7 @@ try { Object.assign(mine, JSON.parse(localStorage.getItem('grainy') || '{}')); }
 const keep = () => { try { localStorage.setItem('grainy', JSON.stringify(mine)); } catch {} };
 const films = () => [...mine.recipes.map(r => ({ ...LOOKS.find(l => l.id === r.base), ...r, like: `your recipe, on ${LOOKS.find(l => l.id === r.base).name}`, mine: true })), ...LOOKS];
 const film = () => films().find(f => f.id === mine.film) || LOOKS.find(l => l.id === 'chrome');
-const tune = () => ({ ...TUNE, ...film().tune, ...mine.tunes[film().id] });
+const tuneOf = f => ({ ...TUNE, ...f.tune, ...mine.tunes[f.id] }), tune = () => tuneOf(film());
 
 /* ---------- viewfinder ---------- */
 const cam = Object.assign(document.createElement('video'), { muted: true, playsInline: true, autoplay: true });
@@ -46,10 +46,11 @@ let last = -1, painted = 0;
 function loop() {
   requestAnimationFrame(loop);
   const s = source(); if (document.hidden || busy && !rec) return;
+  preview(); if ($('all').open) return;
   if (!edit && cam.currentTime === last && !dirty && performance.now() - painted < 60) return;   // nothing new from the camera yet
   last = cam.currentTime; painted = performance.now(); if (!edit || edit.kind === 'video' || dirty || edit.fresh) { if (edit) edit.fresh = false; paint(); }
 }
-addEventListener('resize', () => { dirty = true; });
+addEventListener('resize', () => { dirty = true; if ($('all').open) drawWall(); });
 
 /* ---------- the camera ---------- */
 function halt() { stream?.getTracks().forEach(t => t.stop()); stream = null; cam.srcObject = null; $('torch').hidden = true; }
@@ -66,7 +67,7 @@ async function start() {
     catch (e) { if (!movie) throw e; s = await ask(false); note('No microphone, so videos will be silent.'); }
     if (turn !== starting) return s.getTracks().forEach(t => t.stop());   // another start overtook this one
     stream = s; cam.srcObject = new MediaStream(s.getVideoTracks()); await cam.play().catch(() => {});
-    $('say').hidden = true;
+    $('say').hidden = true; if (!mine.met && !movie) { mine.met = true; keep(); note('Drag up or down on the picture to change brightness.', 6000); }
     const t = s.getVideoTracks()[0]; t.onended = () => { if (stream === s && !document.hidden) start(); };
     $('torch').hidden = !t.getCapabilities?.().torch; $('torch').setAttribute('aria-pressed', 'false');
     lenses = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput'); drawLens();
@@ -87,54 +88,115 @@ function drawLens() {
     return b;
   })); $('lens').hidden = !!edit;
 }
-const fingers = new Map(); let pinch;
-$('view').addEventListener('pointerdown', e => { fingers.set(e.pointerId, e); if (fingers.size === 2) { const [a, b] = [...fingers.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), z: zoom }; } });
-$('view').addEventListener('pointermove', e => { if (!fingers.has(e.pointerId)) return; fingers.set(e.pointerId, e); if (pinch && fingers.size === 2 && !edit) { const [a, b] = [...fingers.values()]; zoom = Math.min(5, Math.max(1, pinch.z * Math.hypot(a.x - b.x, a.y - b.y) / pinch.d)); drawLens(); } });
-for (const t of ['pointerup', 'pointercancel', 'pointerleave']) $('view').addEventListener(t, e => { fingers.delete(e.pointerId); pinch = null; });
+// Two fingers zoom. One finger up or down changes the brightness.
+const fingers = new Map(); let pinch, drag, sunTimer;
+$('view').addEventListener('pointerdown', e => {
+  if (e.target.closest('button, label') || !$('say').hidden) return;
+  fingers.set(e.pointerId, e); drag = fingers.size === 1 && { x: e.x, y: e.y, ev: tune().ev };
+  if (fingers.size === 2) { const [a, b] = [...fingers.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), z: zoom }; }
+});
+$('view').addEventListener('pointermove', e => {
+  if (!fingers.has(e.pointerId)) return; fingers.set(e.pointerId, e);
+  if (pinch && fingers.size === 2 && !edit) { const [a, b] = [...fingers.values()]; zoom = Math.min(5, Math.max(1, pinch.z * Math.hypot(a.x - b.x, a.y - b.y) / pinch.d)); drawLens(); }
+  if (!drag) return; const up = drag.y - e.y;
+  if (!drag.on) { if (Math.abs(up) < 16 || Math.abs(up) < Math.abs(e.x - drag.x) * 1.5) return; drag.on = true; drag.y = e.y; }
+  change('ev', thirds(drag.ev * 3 + (drag.y - e.y) / 26)); clearTimeout(sunTimer); $('sunNow').textContent = words('ev', tune().ev); $('sun').hidden = false; $('note').hidden = true;
+});
+for (const t of ['pointerup', 'pointercancel', 'pointerleave']) $('view').addEventListener(t, e => { fingers.delete(e.pointerId); pinch = null; if (drag?.on) sunTimer = setTimeout(() => { $('sun').hidden = true; }, 700); drag = null; });
 $('torch').onclick = async () => { const on = $('torch').getAttribute('aria-pressed') !== 'true'; try { await stream.getVideoTracks()[0].applyConstraints({ advanced: [{ torch: on }] }); $('torch').setAttribute('aria-pressed', on); } catch { note('The light could not be switched on.'); } };
 $('flip').onclick = () => { facing = facing === 'user' ? 'environment' : 'user'; lensId = ''; zoom = 1; start(); };
 $('sayGo').onclick = start;
 
-/* ---------- film, exposure, adjustments ---------- */
-const SLIDERS = [['warm', 'Warmth', -5, 5], ['tint', 'Tint', -5, 5], ['high', 'Highlights', -5, 5], ['low', 'Shadows', -5, 5], ['colour', 'Colour', -5, 5], ['grain', 'Grain', 0, 3], ['size', 'Grain size', 0, 2], ['glow', 'Glow', 0, 5], ['vignette', 'Vignette', 0, 5]];
+/* ---------- films ---------- */
+const TOOLS = [['ev', 'Brightness', -6, 6], ['warm', 'Warmth', -5, 5], ['tint', 'Tint', -5, 5], ['high', 'Highlights', -5, 5], ['low', 'Shadows', -5, 5], ['colour', 'Colour', -5, 5], ['grain', 'Grain', 0, 3], ['size', 'Grain size', 0, 2], ['glow', 'Glow', 0, 5], ['vignette', 'Vignette', 0, 5], ['stamp', 'Date stamp'], ['grid', 'Grid lines']];   // brightness goes in thirds
 const WORDS = { grain: ['Off', 'Low', 'Mid', 'High'], size: ['S', 'M', 'L'] };
 const signed = v => v > 0 ? '+' + v : String(v).replace('-', '−');
-function change(k, v) { const f = film(); mine.tunes[f.id] = { ...mine.tunes[f.id], [k]: v }; dirty = true; keep(); drawTune(); }
-// Words on a film's colour: its own second colour if that reads well, otherwise black or white.
-const light = hex => { const n = hex.length < 5 ? [...hex.slice(1)].map(c => c + c) : hex.slice(1).match(/../g), [r, g, b] = n.map(v => (v = parseInt(v, 16) / 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * r + .7152 * g + .0722 * b + .05; };
-const apart = (a, b) => Math.max(light(a) / light(b), light(b) / light(a)), onto = (a, b) => apart(a, b) >= 4.5 ? b : apart(a, '#111111') > apart(a, '#ffffff') ? '#111111' : '#ffffff';
+const words = (k, v) => k === 'stamp' || k === 'grid' ? v ? 'On' : 'Off' : WORDS[k]?.[v] ?? (k === 'ev' ? v ? signed(Math.round(v * 10) / 10) : '0' : signed(v));
+let tool = TOOLS[0];
+function change(k, v) { const f = film(); if (tune()[k] === v) return; mine.tunes[f.id] = { ...mine.tunes[f.id], [k]: v }; dirty = true; keep(); drawTune(); }
+const thirds = n => Math.max(-6, Math.min(6, Math.round(n))) / 3;
+
+function pick(id) {
+  mine.film = id; dirty = true; keep(); drawTune();
+  for (const b of $('films').children) { const on = b.dataset.film === id; b.setAttribute('aria-selected', on); if (on) b.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' }); }
+}
+// A film as a small live picture. Its own colour shows until the camera does.
+function card(f) {
+  const b = document.createElement('button'), c = document.createElement('canvas'), t = document.createElement('span');
+  c.film = f; c.style.backgroundColor = f.box[0]; t.textContent = f.name; b.dataset.film = f.id; b.append(c, t); return b;
+}
 function drawFilms() {
-  $('films').replaceChildren(...films().map(f => {
-    const b = document.createElement('button'); b.textContent = f.name;
-    b.style.setProperty('--a', f.box[0]); b.style.setProperty('--b', onto(...f.box)); b.setAttribute('role', 'option'); b.setAttribute('aria-selected', f.id === film().id); b.dataset.film = f.id;
-    b.onclick = () => { mine.film = f.id; dirty = true; keep(); for (const x of $('films').children) x.setAttribute('aria-selected', x === b); b.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' }); drawTune(); };
-    return b;
-  }));
+  $('films').replaceChildren(...films().map(f => { const b = card(f); b.setAttribute('role', 'option'); b.setAttribute('aria-selected', f.id === film().id); b.onclick = () => pick(f.id); return b; }));
   drawTune();
 }
+const GROUPS = [['Yours', f => f.mine], ['Recipes', f => f.tune && !f.mine, 'By Fuji X Weekly, Emadeluca89, Gr.scha, Osanbilgi and giuseppearts'], ['Colour', f => !f.tune && !f.mono], ['Black and white', f => f.mono && !f.mine]];
+function drawWall() {
+  const f = crop(), ratio = f.w / f.h || 2 / 3, wall = $('wall'), all = films(), big = !!mine.big, W = wall.clientWidth - 32, H = wall.clientHeight - 20;
+  const cards = list => list.map(f => { const b = card(f); b.setAttribute('aria-pressed', f.id === film().id); b.onclick = () => { $('all').close(); pick(f.id); }; return b; }), grid = list => { const d = document.createElement('div'); d.append(...cards(list)); return d; };
+  // Every film on one screen: the fewest columns that fit without scrolling, so each is as large as it can be. Never so narrow that names are cut off.
+  let n = 2; while ((W - n * 8) / (n + 1) >= 62 && Math.ceil(all.length / n) * ((W - (n - 1) * 8) / n / ratio + 8) - 8 > H) n++;
+  wall.style.setProperty('--shape', ratio); wall.style.setProperty('--across', big ? W < 560 ? ratio > 1 ? 2 : 3 : 5 : n); wall.classList.toggle('big', big); $('allSize').textContent = big ? 'See all at once' : 'Bigger';
+  wall.replaceChildren(...!big ? [grid(all)] : GROUPS.flatMap(([name, mine, by]) => {
+    const list = all.filter(mine); if (!list.length) return [];
+    const s = document.createElement('section'), h = document.createElement('h3'); h.textContent = name; s.append(h);
+    if (by) s.append(Object.assign(document.createElement('p'), { className: 'fine', textContent: by })); s.append(grid(list)); return [s];
+  }));
+  wall.scrollTop = 0; wall.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest' }); next = 0;
+}
+$('allGo').onclick = () => { $('all').showModal(); drawWall(); }; $('allSize').onclick = () => { mine.big = !mine.big; keep(); drawWall(); };
+$('allDone').onclick = () => $('all').close(); $('all').onclose = () => { $('wall').replaceChildren(); dirty = true; };
+
+/* ---------- every film, live ---------- */
+let tray, next = 0; const mini = document.createElement('canvas'), held = document.createElement('canvas');
+function preview() {
+  const at = performance.now(), wall = $('all').open, root = $(wall ? 'wall' : 'films'), s = source(), [w, h] = sizeOf(s);
+  if (at < next || !w || !lab || rec || busy || !wall && !$('tune').hidden) return;
+  const box = root.getBoundingClientRect(), still = edit?.kind === 'photo' && edit.url + shapeNow();
+  // Only films in view, and with an opened photo only those that have changed.
+  const cells = [...root.querySelectorAll('canvas')].filter(c => { const r = c.getBoundingClientRect(); if (r.right < box.left || r.left > box.right || r.bottom < box.top || r.top > box.bottom) return false; c.now = tuneOf(c.film); return !still || c.done !== still + JSON.stringify(c.now); });
+  next = at + 125; if (!cells.length) return;
+  const k = Math.min(devicePixelRatio || 1, 2), cw = Math.round(cells[0].clientWidth * k), ch = Math.round(cells[0].clientHeight * k), across = Math.min(cells.length, Math.floor(2048 / cw)); if (!cw || !ch) return;
+  const f = crop(), [x, y, fw, fh] = f.crop, want = cw / ch, have = f.w / f.h, pw = Math.min(1, want / have) * fw, ph = Math.min(1, have / want) * fh;
+  if (mini.width !== cw || mini.height !== ch) { mini.width = cw; mini.height = ch; }
+  const g = mini.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); if (!edit && facing === 'user') g.setTransform(-1, 0, 0, 1, cw, 0);
+  g.drawImage(s, (x + (fw - pw) / 2) * w, (y + (fh - ph) / 2) * h, pw * w, ph * h, 0, 0, cw, ch);
+  try { if (!tray) { const made = tray = new Lab(); made.canvas.addEventListener('webglcontextlost', () => { if (tray === made) tray = null; for (const c of document.querySelectorAll('[data-film] canvas')) c.done = ''; next = 0; }); } } catch (e) { console.warn('previews:', e); next = Infinity; return; }
+  if (!tray.sheet(mini, cells.map(c => ({ look: c.film, tune: c.now })), cw, ch, across)) return;
+  // Through one plain canvas first: copying from the graphics chip once is much quicker than once per film.
+  held.width = tray.canvas.width; held.height = tray.canvas.height; held.getContext('2d').drawImage(tray.canvas, 0, 0);
+  cells.forEach((c, i) => { if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; } c.getContext('2d').drawImage(held, i % across * cw, Math.floor(i / across) * ch, cw, ch, 0, 0, cw, ch); c.done = still && still + JSON.stringify(c.now); });
+  next = at + Math.max(wall ? 66 : 125, (performance.now() - at) * (wall ? 3 : 6));   // slower phones get fewer updates, never a slower viewfinder
+}
+
+/* ---------- adjusting: one slider under the picture, so the picture is never covered ---------- */
+$('tools').append(...TOOLS.map(x => {
+  const [k, name] = x, b = document.createElement('button'), o = document.createElement('b'), t = document.createElement('span'); o.id = 'o-' + k; t.textContent = name; b.dataset.tool = k; b.append(o, t);
+  b.onclick = () => { if (x.length < 3) { mine[k] = !mine[k]; dirty = true; keep(); } else { tool = x; b.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' }); } drawTune(); }; return b;
+}));
 function drawTune() {
-  const f = film(), t = tune();
+  const f = film(), t = tune(), own = { ...TUNE, ...f.tune }, changed = Object.keys(own).some(k => t[k] !== own[k]), [key, name, min, max] = tool, n = key === 'ev' ? Math.round(t.ev * 3) : t[key], part = v => (v - min) / (max - min) * 100;
   $('filmName').textContent = f.name; $('filmLike').textContent = f.mine ? f.like : f.like ? `like ${f.like}` : f.about || '';
-  $('evNow').textContent = t.ev ? signed(Math.round(t.ev * 10) / 10) : '0'; $('evDown').disabled = t.ev <= -2; $('evUp').disabled = t.ev >= 2;
-  for (const [k] of SLIDERS) { $('s-' + k).value = t[k]; $('o-' + k).textContent = WORDS[k]?.[t[k]] ?? signed(t[k]); }
-  $('forget').hidden = !f.mine; $('stamp').checked = mine.stamp; $('grid').checked = mine.grid; $('lines').hidden = !mine.grid;
+  $('reset').hidden = $('nameGo').hidden = !changed; $('forget').hidden = !f.mine || changed; $('lines').hidden = !mine.grid;
+  for (const b of $('tools').children) { const k = b.dataset.tool, flag = k === 'stamp' || k === 'grid', o = b.firstChild; o.textContent = words(k, flag ? mine[k] : t[k]); o.classList.toggle('set', flag ? mine[k] : t[k] !== own[k]); b.setAttribute('aria-pressed', flag ? mine[k] : k === key); b.classList.toggle('on', k === key); }
+  const d = $('dial'); d.min = min; d.max = max; d.value = n; d.setAttribute('aria-label', name); d.setAttribute('aria-valuetext', words(key, t[key])); $('dialNow').textContent = words(key, t[key]);
+  d.style.setProperty('--from', Math.min(part(0), part(n)) + '%'); d.style.setProperty('--to', Math.max(part(0), part(n)) + '%');
 }
-for (const [k, name, min, max] of SLIDERS) {
-  const l = document.createElement('label'), i = Object.assign(document.createElement('input'), { type: 'range', id: 's-' + k, min, max, step: 1 }), o = Object.assign(document.createElement('output'), { id: 'o-' + k });
-  l.append(name, i, o); i.oninput = () => change(k, +i.value); $('sliders').append(l);
-}
-const expose = d => change('ev', Math.max(-2, Math.min(2, Math.round((tune().ev + d / 3) * 3) / 3)));
-$('evDown').onclick = () => expose(-1); $('evUp').onclick = () => expose(1);
-$('tuneGo').onclick = () => { $('tune').hidden = false; }; $('tuneDone').onclick = () => { $('tune').hidden = true; };
-$('stamp').onchange = () => { mine.stamp = $('stamp').checked; dirty = true; keep(); };
-$('grid').onchange = () => { mine.grid = $('grid').checked; keep(); drawTune(); };
+$('dial').oninput = () => change(tool[0], tool[0] === 'ev' ? thirds(+$('dial').value) : +$('dial').value);
+$('tuneGo').onclick = () => { $('tune').hidden = false; document.body.classList.add('tuning'); };
+const closeTune = () => { $('tune').hidden = true; document.body.classList.remove('tuning'); calmForget(); }; $('tuneDone').onclick = closeTune;
 $('reset').onclick = () => { delete mine.tunes[film().id]; dirty = true; keep(); drawTune(); };
+$('nameGo').onclick = () => { $('namingText').textContent = `Keeps your changes to ${film().name} as a film of your own.`; $('naming').showModal(); $('recipeName').focus(); };
+$('namingStop').onclick = () => $('naming').close();
 $('recipe').onsubmit = e => {
   e.preventDefault(); const name = $('recipeName').value.trim(); if (!name) return $('recipeName').focus();
   const f = film(), r = { id: 'r' + Date.now(), base: f.base || f.id, name, tune: tune(), box: f.box };
-  mine.recipes.unshift(r); mine.film = r.id; $('recipeName').value = ''; $('recipeName').blur(); dirty = true; keep(); drawFilms(); $('films').scrollLeft = 0; $('tune').hidden = true; note(`${name} saved as a film.`);
+  mine.recipes.unshift(r); delete mine.tunes[f.id]; mine.film = r.id; $('recipeName').value = ''; $('naming').close(); dirty = true; keep(); drawFilms(); $('films').scrollLeft = 0; closeTune(); note(`${name} is now one of your films.`);
 };
-$('forget').onclick = () => { const f = film(); mine.recipes = mine.recipes.filter(r => r.id !== f.id); delete mine.tunes[f.id]; mine.film = f.base; dirty = true; keep(); drawFilms(); note(`${f.name} deleted.`); };
+let sureForget; function calmForget() { clearTimeout(sureForget); sureForget = 0; $('forget').textContent = 'Delete'; }
+$('forget').onclick = () => {
+  if (!sureForget) { $('forget').textContent = 'Delete for good?'; sureForget = setTimeout(calmForget, 4000); return; }
+  const f = film(); calmForget(); mine.recipes = mine.recipes.filter(r => r.id !== f.id); delete mine.tunes[f.id]; mine.film = f.base; dirty = true; keep(); drawFilms(); pick(mine.film); note(`${f.name} deleted.`);
+};
 
 $('shape').onclick = () => {
   const list = [...(edit ? ['Full'] : []), ...Object.keys(SHAPES)], next = list[(list.indexOf(shapeNow()) + 1) % list.length];
@@ -145,10 +207,10 @@ let delay = 0, counting;
 $('timer').onclick = () => { delay = { 0: 3, 3: 10, 10: 0 }[delay]; $('timer').querySelector('b').textContent = delay || ''; $('timer').setAttribute('aria-label', `Self-timer, ${delay ? delay + ' seconds' : 'off'}`); };
 
 function drawMode() {
-  document.body.className = [mine.mode === 'video' && !edit ? 'video' : '', rec ? 'recording' : '', edit ? 'editing' : ''].join(' ').trim();
+  document.body.className = [mine.mode === 'video' && !edit ? 'video' : '', rec ? 'recording' : '', edit ? 'editing' : '', $('tune').hidden ? '' : 'tuning'].join(' ').trim();
   $('mode').hidden = $('flip').hidden = $('timer').hidden = !!edit; $('cancel').hidden = !edit; $('shape').textContent = shapeNow();
   $('mPhoto').checked = mine.mode === 'photo'; $('mVideo').checked = mine.mode === 'video';
-  $('mode').classList.toggle('off', !!rec || busy); for (const i of ['shape', 'flip', 'timer', 'rollGo', 'cancel']) $(i).disabled = !!rec || busy && i !== 'cancel'; $('open').hidden = !!rec || !!edit;
+  $('mode').classList.toggle('off', !!rec || busy); for (const i of ['shape', 'flip', 'timer', 'rollGo', 'allGo', 'cancel']) $(i).disabled = !!rec || busy && i !== 'cancel'; $('open').hidden = !!rec || !!edit;
   $('shutter').setAttribute('aria-label', edit ? 'Keep it with this film' : rec ? 'Stop recording' : mine.mode === 'video' ? 'Start recording' : 'Take a photo'); drawLens();
 }
 for (const i of ['mPhoto', 'mVideo']) $(i).onchange = () => { mine.mode = $(i).value; keep(); drawMode(); dirty = true; start(); };
@@ -214,7 +276,7 @@ $('file').onchange = async () => {
       el = Object.assign(document.createElement('video'), { muted: true, loop: true, playsInline: true, src: url, className: 'feed' }); document.body.append(el);
       await new Promise((ok, no) => { el.onloadeddata = ok; el.onerror = () => no(Error('video')); el.load(); }); el.play().catch(() => {});
     }
-    edit = { kind, el, file, url, date, shape: 'Full', fresh: true }; starting++; halt(); $('say').hidden = true; dirty = true; drawMode(); note('Pick a film, then tap Keep.');
+    edit = { kind, el, file, url, date, shape: 'Full', fresh: true }; starting++; halt(); $('say').hidden = true; dirty = true; drawMode(); next = 0; note('Pick a film, then tap Keep.');
   } catch (e) { console.warn(e); URL.revokeObjectURL(url); document.querySelectorAll('.feed').forEach(x => x !== cam && x.remove()); note('That file could not be opened as a photo or video.', 6000); }
 };
 function closeEdit() { edit?.job?.abort(); edit?.el.pause?.(); if (edit?.kind === 'video') edit.el.remove(); URL.revokeObjectURL(edit?.url); edit = null; dirty = true; drawMode(); start(); }

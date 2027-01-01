@@ -15,6 +15,7 @@
   <symbol id="i-flip" viewBox="0 0 24 24"><path d="M4 11a8 8 0 0 1 14-4l2 2M20 13a8 8 0 0 1-14 4l-2-2M20 4v5h-5M4 20v-5h5"/></symbol>
   <symbol id="i-time" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 8.5v4.5l3 2M9 2h6"/></symbol>
   <symbol id="i-tune" viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></symbol>
+  <symbol id="i-all" viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/></symbol>
   <symbol id="i-torch" viewBox="0 0 24 24"><path d="M13 2 5 14h6l-1 8 8-12h-6z"/></symbol>
   <symbol id="i-done" viewBox="0 0 24 24"><path d="m4 12.5 5.5 5.5L20 7"/></symbol>
 </svg>
@@ -32,18 +33,15 @@
   <button id="torch" hidden aria-label="Light" aria-pressed="false"><svg><use href="#i-torch"/></svg></button>
   <div id="lens"></div><p id="count" aria-live="assertive"></p>
   <div id="say" hidden><h1 id="sayTitle"></h1><p id="sayText"></p><div><button id="sayGo" class="btn">Turn on the camera</button><label for="file" class="btn line">Open a photo or video</label></div></div>
-  <p id="note" role="status" hidden></p>
+  <p id="note" role="status" hidden></p><p id="sun" hidden>Brightness <output id="sunNow"></output></p>
 </main>
 <section id="deck">
-  <div id="films" role="listbox" aria-label="Film"></div>
-  <div id="line"><p id="filmLike"></p><div id="ev" role="group" aria-label="Brightness"><button id="evDown" aria-label="Darker">−</button><output id="evNow">0</output><button id="evUp" aria-label="Brighter">+</button></div></div>
+  <div id="tray"><button id="allGo" aria-label="Compare all films on your picture"><svg><use href="#i-all"/></svg>Compare</button><div id="films" role="listbox" aria-label="Film"></div></div>
   <div id="keys"><button id="rollGo" aria-label="Your roll, empty"><span id="none">Roll</span><img id="last" alt="" hidden><b id="left" hidden></b></button><button id="shutter" aria-label="Take a photo"><i></i></button><button id="tuneGo" aria-label="Adjust this film"><svg><use href="#i-tune"/></svg></button></div>
   <section id="tune" hidden aria-label="Adjust">
-    <header><h2 id="filmName"></h2><button class="text" id="reset">Reset</button><button class="text strong" id="tuneDone">Done</button></header>
-    <div id="tuneAll"><div id="sliders"></div>
-    <div class="checks"><label>Date stamp<input type="checkbox" id="stamp"></label><label>Grid lines<input type="checkbox" id="grid"></label></div>
-    <form id="recipe"><input type="text" id="recipeName" maxlength="14" placeholder="Name your recipe" aria-label="Recipe name" autocomplete="off"><button class="btn line">Save recipe</button></form>
-    <button class="text" id="forget" hidden>Delete this recipe</button></div>
+    <header><div><h2 id="filmName"></h2><p id="filmLike"></p></div><button class="text" id="forget" hidden>Delete</button><button class="text" id="reset" hidden>Reset</button><button class="text" id="nameGo" hidden>Save as new</button><button class="text strong" id="tuneDone">Done</button></header>
+    <div id="dialRow"><input type="range" id="dial" step="1"><output id="dialNow" for="dial"></output></div>
+    <div id="tools" role="group" aria-label="What to adjust"></div>
   </section>
 </section>
 <dialog id="roll" aria-labelledby="rollTitle">
@@ -53,6 +51,8 @@
   <p class="fine" id="fine">Not made by or connected with Fujifilm. These are independent looks inspired by the styles they name. Recipe films are matched by eye to recipes shared online, and their makers aren’t connected with Grainy.</p></footer>
 </dialog>
 <dialog id="shot" aria-label="One shot"><header><p id="shotText" role="status"></p><button class="text strong" id="shotDone">Done</button></header><div id="big"></div><footer><button class="btn" id="saveOne"></button><p class="fine" id="shotWhere"></p><button class="text" id="shotAlbum" hidden>Save to one album</button><button class="text" id="drop">Delete</button></footer></dialog>
+<dialog id="all" aria-labelledby="allTitle"><header><h2 id="allTitle">Films</h2><button class="text" id="allSize"></button><button class="text strong" id="allDone">Done</button></header><div id="wall"></div></dialog>
+<dialog id="naming" class="card" aria-labelledby="namingTitle"><form id="recipe"><h2 id="namingTitle">Save as a new film</h2><p id="namingText"></p><input type="text" id="recipeName" maxlength="14" placeholder="Name" aria-label="Film name" autocomplete="off" enterkeyhint="done"><div><button type="button" class="btn line" id="namingStop">Cancel</button><button class="btn">Save</button></div></form></dialog>
 <dialog id="album" aria-labelledby="albumTitle">
   <header><h2 id="albumTitle">Save to one album</h2><button class="text strong" id="albumDone">Done</button></header>
   <div id="albumAll"><p>Apps opened from a link can’t choose a Photos album. Apple’s free Shortcuts app can, and you only set it up once.</p>

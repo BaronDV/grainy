@@ -5,8 +5,6 @@ const Film = (() => {
   // 30 is red, 60 skin, 105 yellow, 145 green, 195 cyan, 255 blue, 325 magenta.  lo / mid / hi: tint of shadows / middle / highlights.
   // deep: how much strong colours darken, [all, blues again].  tune: where this film's own sliders start.
   const LOOKS = [
-    // Measured from the same city scenes shot on an iPhone and a Fujifilm, then adjusted by eye for whites and skin.
-    { id: 'downtown', name: 'Downtown', about: 'teal sky, warm stone', box: ['#1d6f86', '#f0b67a'], c: [.006, .158, .465, .72, .978], sat: 1.05, hue: { 30: [-2, 1, 0], 60: [-14, .9, -.015], 105: [-12, .84, -.04], 145: [-6, .86, -.02], 255: [-24, 1.16, -.05] }, lo: [-.003, .008], mid: [.008, .025], hi: [-.001, .008] },
     // Recipes shared online, matched by eye and by measuring their makers' sample photos.
     { id: 'warm800', name: 'Warm 800', about: 'Portra 800 recipe, Fuji X Weekly', box: ['#e6cf9c', '#3b2c14'], c: [.014, .15, .465, .765, .975], sat: .96, hue: { 30: [-2, 1.08, -.03], 60: [3, .9, 0], 105: [-2, .95, -.02], 145: [-14, .86, -.055], 195: [0, .85, -.02], 255: [-22, .68, -.01] }, lo: [0, .008], mid: [.002, .02], hi: [-.003, .022], deep: [.03, .015], tune: { grain: 1, size: 1, glow: 3 } },
     { id: 'lastsummer', name: 'Last Summer', about: 'recipe by Emadeluca89', box: ['#c8410b', '#fff'], c: [0, .13, .46, .785, .98], sat: 1.1, hue: { 30: [6, 1.12, -.03], 60: [2, .84, 0], 105: [-8, .95, 0], 145: [10, .85, -.05], 195: [-4, .9, -.03], 255: [-10, .86, -.02] }, lo: [0, .004], mid: [.008, .017], hi: [.007, .017], deep: [.03, .04], tune: { grain: 1, size: 0, glow: 0 } },
@@ -14,6 +12,8 @@ const Film = (() => {
     { id: 'summerchrome', name: 'Summer Chrome', about: 'recipe by Osanbilgi', box: ['#8fcdc8', '#5a2015'], c: [.02, .19, .48, .755, .955], sat: 1.05, hue: { 30: [6, 1.1, -.02], 60: [1, .88, 0], 105: [-2, 1, 0], 145: [-16, .85, -.03], 195: [-4, .95, -.01], 255: [-32, .78, -.01] }, lo: [.002, .01], mid: [.007, .024], hi: [-.004, .018], deep: [.03, .02], tune: { grain: 1, size: 1, glow: 4 } },
     { id: 'urban1600', name: 'Urban 1600', about: 'Superia 1600 recipe, giuseppearts', box: ['#24504f', '#f0e6d6'], c: [.012, .135, .42, .75, .965], sat: .86, hue: { 30: [4, 1.16, -.04], 60: [1, .98, 0], 105: [-4, .85, 0], 145: [18, .66, -.05], 195: [4, 1, -.03], 255: [-15, .9, -.02] }, lo: [-.012, .003], mid: [-.004, .01], hi: [.005, .017], deep: [0, .03], tune: { grain: 1, size: 0, glow: 4 } },
     { id: 'cubanneg', name: 'Cuban Neg', about: 'recipe by Osanbilgi', box: ['#6e3209', '#f7c878'], c: [.008, .122, .44, .77, .98], sat: 1.08, hue: { 30: [8, 1.08, -.03], 60: [2, .71, 0], 105: [-12, 1, 0], 145: [-4, .8, -.05], 195: [0, .9, -.03], 255: [-12, .92, -.02] }, lo: [.008, .015], mid: [.012, .029], hi: [.008, .014], deep: [.03, .03], tune: { grain: 1, size: 1, glow: 4 } },
+    // Measured from the same city scenes shot on an iPhone and a Fujifilm, then adjusted by eye for whites and skin.
+    { id: 'downtown', name: 'Downtown', about: 'teal sky, warm stone', box: ['#1d6f86', '#f0b67a'], c: [.006, .158, .465, .72, .978], sat: 1.05, hue: { 30: [-2, 1, 0], 60: [-14, .9, -.015], 105: [-12, .84, -.04], 145: [-6, .86, -.02], 255: [-24, 1.16, -.05] }, lo: [-.003, .008], mid: [.008, .025], hi: [-.001, .008] },
     { id: 'standard', name: 'Standard', like: 'Provia', box: ['#1f7a4d', '#fff'], c: [0, .215, .5, .785, 1], sat: 1.08, hue: { 255: [0, 1.06, -.01] } },
     { id: 'vivid', name: 'Vivid', like: 'Velvia', box: ['#c8102e', '#ffd23f'], c: [0, .165, .48, .81, 1], sat: 1.38, hue: { 30: [0, .9, -.01], 60: [-1, .66, .01], 145: [3, 1.1, -.03], 255: [4, 1.1, -.05] } },
     { id: 'soft', name: 'Soft', like: 'Astia', box: ['#f4b8c0', '#5b1e2b'], c: [.01, .25, .535, .8, .995], sat: 1.1, hue: { 60: [-3, .88, .018], 30: [-1, .98, .01], 255: [0, 1.06, 0] }, hi: [.004, 0] },
@@ -108,12 +108,12 @@ void main(){
   vec3 c = texture(img, crop.xy + q * crop.zw).rgb;
   if (glow > 0.) { vec3 h = texture(haze, vec2(q.x, 1. - q.y)).rgb; c = sqrt(mix(c * c, h * h, glow)); }   // like a mist filter: some of the light spreads
   vec2 d = uv - .5; c *= 1. - vig * smoothstep(.12, .62, dot(d, d) * 1.25);
-  c = texture(lut, clamp(c, 0., 1.) * (32. / 33.) + .5 / 33.).rgb;
+  float n = float(textureSize(lut, 0).x); c = texture(lut, clamp(c, 0., 1.) * ((n - 1.) / n) + .5 / n).rgb;
   if (grain > 0.) {
     vec2 g = uv * size / (max(size.x, size.y) / 1500. * big);
-    float y = dot(c, vec3(.3, .59, .11)), n = (noise(g) * .55 + noise(g * 2.03 + 17.) * .45 - .5) * 2.;
+    float y = dot(c, vec3(.3, .59, .11)), speck = (noise(g) * .55 + noise(g * 2.03 + 17.) * .45 - .5) * 2.;
     vec3 tint = mix(vec3(noise(g * 1.3 + 41.), noise(g * 1.3 + 83.), noise(g * 1.3 + 127.)) - .5, vec3(0), bw);
-    c += (n + tint * .35) * grain * (.35 + 2.6 * y * (1. - y));
+    c += (speck + tint * .35) * grain * (.35 + 2.6 * y * (1. - y));
   }
   vec2 s = (uv - at.xy) / at.zw;
   if (at.z > 0. && s.x > 0. && s.x < 1. && s.y > 0. && s.y < 1.) { vec4 m = texture(mark, s); c = mix(c, m.rgb, m.a * .92); }
@@ -143,15 +143,19 @@ void main(){
       const blur = make(BLUR), { prog, loc } = make(FRAG); g.useProgram(prog);
       g.bindBuffer(g.ARRAY_BUFFER, g.createBuffer()); g.bufferData(g.ARRAY_BUFFER, new Float32Array([0, 0, 2, 0, 0, 2]), g.STATIC_DRAW); g.enableVertexAttribArray(0); g.vertexAttribPointer(0, 2, g.FLOAT, false, 0, 0);
       const tex = (unit, kind) => { const x = g.createTexture(); g.activeTexture(g.TEXTURE0 + unit); g.bindTexture(kind, x); for (const k of ['WRAP_S', 'WRAP_T', 'WRAP_R']) g.texParameteri(kind, g['TEXTURE_' + k], g.CLAMP_TO_EDGE); g.texParameteri(kind, g.TEXTURE_MIN_FILTER, g.LINEAR); g.texParameteri(kind, g.TEXTURE_MAG_FILTER, g.LINEAR); return x; };
-      tex(0, g.TEXTURE_2D); tex(1, g.TEXTURE_3D); tex(2, g.TEXTURE_2D);
+      tex(0, g.TEXTURE_2D); tex(2, g.TEXTURE_2D);
       const haze = [0, 1].map(() => ({ t: tex(3, g.TEXTURE_2D), f: g.createFramebuffer() }));
       g.uniform1i(loc.img, 0); g.uniform1i(loc.lut, 1); g.uniform1i(loc.mark, 2); g.uniform1i(loc.haze, 3);
-      Object.assign(this, { canvas, g, prog, loc, blur, haze, hazeKey: '', maxSize: g.getParameter(g.MAX_TEXTURE_SIZE) });
+      Object.assign(this, { canvas, g, prog, loc, blur, haze, hazeKey: '', table: tex(1, g.TEXTURE_3D), kept: new Map(), tex, maxSize: g.getParameter(g.MAX_TEXTURE_SIZE) });
       this.look(LOOKS[0]); this.stamp(null);
     }
-    look(look, tune) {
+    // With a key, a smaller colour table is kept for that film, so many films can take turns quickly.
+    look(look, tune, key) {
       const { g, loc } = this, t = { ...TUNE, ...look.tune, ...tune };
-      g.activeTexture(g.TEXTURE1); g.texImage3D(g.TEXTURE_3D, 0, g.RGBA8, 33, 33, 33, 0, g.RGBA, g.UNSIGNED_BYTE, bake(look, t));
+      g.activeTexture(g.TEXTURE1); let old = key && this.kept.get(key); const sign = key && JSON.stringify(t), N = key ? 17 : 33;
+      if (key && !old) this.kept.set(key, old = { table: this.tex(1, g.TEXTURE_3D) });
+      g.bindTexture(g.TEXTURE_3D, key ? old.table : this.table);
+      if (!key || old.sign !== sign) { g.texImage3D(g.TEXTURE_3D, 0, g.RGBA8, N, N, N, 0, g.RGBA, g.UNSIGNED_BYTE, bake(look, t, N)); if (key) old.sign = sign; }
       g.uniform1f(loc.grain, [0, .045, .085, .135][t.grain] * (look.mono ? 1.15 : 1)); g.uniform1f(loc.big, 1 + t.size * .45); g.uniform1f(loc.glow, this.glow = t.glow * .07); g.uniform1f(loc.vig, t.vignette * .11); g.uniform1f(loc.bw, look.mono ? 1 : 0);
     }
     stamp(date) {
@@ -167,12 +171,22 @@ void main(){
       g.bindTexture(g.TEXTURE_2D, a.t); g.bindFramebuffer(g.FRAMEBUFFER, b.f); g.uniform1i(loc.img, 3); g.uniform4f(loc.crop, 0, 1, 1, -1); g.uniform2f(loc.along, 0, 1 / H); g.uniform2f(loc.across, 0, 0); g.drawArrays(g.TRIANGLES, 0, 3);
       g.bindFramebuffer(g.FRAMEBUFFER, null); g.bindTexture(g.TEXTURE_2D, b.t); g.useProgram(this.prog);
     }
+    load(source, w, h) {
+      const { g, canvas } = this; if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+      g.activeTexture(g.TEXTURE0); try { g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, source); return true; } catch { return false; }
+    }
+    // The same picture on many films, each in its own w × h cell, `across` to a row. films: [{ look, tune }].
+    sheet(source, films, w, h, across) {
+      const { g, loc } = this, H = h * Math.ceil(films.length / across); if (!this.load(source, w * across, H)) return false;
+      this.spread(w, h, [0, 0, 1, 1]);
+      g.uniform4f(loc.crop, 0, 0, 1, 1); g.uniform2f(loc.size, w, h); g.uniform1f(loc.mirror, 0); g.uniform4f(loc.at, 0, 0, 0, 0);
+      films.forEach(({ look, tune }, i) => { this.look(look, tune, look.id); g.uniform1f(loc.grain, 0); g.viewport(i % across * w, H - (Math.floor(i / across) + 1) * h, w, h); g.drawArrays(g.TRIANGLES, 0, 3); });
+      return true;
+    }
     // crop: [x, y, w, h] as parts of the picture, 0 to 1. The canvas is w × h pixels.
     draw(source, w, h, { crop = [0, 0, 1, 1], mirror = false, seed = .37 } = {}) {
-      const { g, loc, canvas, mark } = this;
-      if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
-      g.activeTexture(g.TEXTURE0);
-      try { g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, source); } catch { return false; }
+      const { g, loc, mark } = this;
+      if (!this.load(source, w, h)) return false;
       if (this.glow) this.spread(w, h, crop);
       g.viewport(0, 0, w, h);
       const mh = Math.min(w, h) * .062, mw = mark ? mh * mark.width / mark.height : 0, pad = Math.min(w, h) * .045;

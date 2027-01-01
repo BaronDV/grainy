@@ -1,4 +1,4 @@
-const { execFileSync, spawnSync } = require('child_process'), { phone, assert, equal, pixels } = require('./helper');
+const { execFileSync, spawnSync } = require('child_process'), { phone, assert, equal, pixels, adjust, thumbs, apart } = require('./helper');
 const probe = f => { const s = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-count_frames', '-show_streams', '-show_format', '-of', 'json', f])), v = s.streams.find(x => x.codec_type === 'video'), a = s.streams.find(x => x.codec_type === 'audio'); return { codec: v.codec_name, w: v.width, h: v.height, frames: +v.nb_read_frames, seconds: +s.format.duration, sound: a?.codec_name }; };
 // Average colour of a picture or a video's second frame, as [r, g, b].
 const mean = f => [...spawnSync('ffmpeg', ['-v', 'error', '-i', f, '-frames:v', '1', '-vf', 'scale=1:1:flags=area', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']).stdout];
@@ -9,7 +9,7 @@ module.exports = {
   },
   'a recipe film brings its own grain and glow': async () => {
     const t = await phone(), { page } = t; await t.live(); await page.click('#films [data-film=cubanneg]'); equal([await t.text('filmName'), await t.text('filmLike'), await t.text('o-glow'), await t.text('o-size')], ['Cuban Neg', 'recipe by Osanbilgi', '+4', 'M'], 'recipe film');
-    await page.waitForTimeout(300); await t.shot('g-10-recipe'); await page.click('#tuneGo'); await page.fill('#s-glow', '1'); equal(await t.text('o-glow'), '+1', 'changed'); await page.waitForTimeout(200); await t.shot('g-11-glow'); await page.click('#reset'); equal(await t.text('o-glow'), '+4', 'back to the recipe'); await page.click('#tuneDone');
+    await page.waitForTimeout(300); await t.shot('g-10-recipe'); await page.click('#tuneGo'); await adjust(page, 'glow', 1); equal(await t.text('o-glow'), '+1', 'changed'); await page.waitForTimeout(200); await t.shot('g-11-glow'); await page.click('#reset'); equal(await t.text('o-glow'), '+4', 'back to the recipe'); await page.click('#tuneDone');
     await page.click('#films [data-film=chrome]'); equal(await t.text('o-glow'), '0', 'other films have none'); await t.done();
   },
   'take photos on two films, keep them after closing, save them': async () => {
@@ -22,13 +22,22 @@ module.exports = {
     await t.wait(() => document.getElementById('left').hidden); await t.shot('g-2-roll'); equal(await t.text('rollText'), 'Done.', 'message');
     await page.click('#clear'); await t.shots(0); await page.reload(); await t.live(); equal(await page.locator('#shots button').count(), 0, 'cleared for good'); await t.done();
   },
+  'every film live and side by side, then pick one': async () => {
+    const t = await phone(), { page } = t; await t.live(); await page.click('#allGo'); const all = await thumbs(page, '#wall'), ids = await page.evaluate(() => Film.LOOKS.map(l => l.id)); await t.shot('g-13-all'); equal(all.map(x => x[0]), ids, 'every film');
+    equal(await page.evaluate(() => { const w = document.getElementById('wall').getBoundingClientRect(); return [...document.querySelectorAll('#wall button')].filter(b => b.getBoundingClientRect().bottom > w.bottom + 1).length; }), 0, 'films that need scrolling');
+    let close = [99]; all.forEach(([a, x], i) => all.slice(i + 1).forEach(([b, y]) => { const d = apart(x, y); if (d < close[0]) close = [d, a, b]; })); assert(close[0] > 1.5, 'a different picture for each film, got ' + close);
+    await page.click('#allSize'); equal(await page.locator('#wall h3').allTextContents(), ['Recipes', 'Colour', 'Black and white'], 'groups'); await page.waitForTimeout(500); await t.shot('g-14-big'); await page.click('#allSize');
+    await page.click('#wall [data-film=urban1600]'); equal([await page.evaluate(() => document.getElementById('all').open), await t.text('filmName'), await page.getAttribute('#films [aria-selected=true]', 'data-film')], [false, 'Urban 1600', 'urban1600'], 'picked');
+    await t.done(); return `closest pair: ${close[1]} and ${close[2]}, ${close[0].toFixed(1)} apart`;
+  },
   'adjust a film, save it as a recipe, stamp the date': async () => {
     const t = await phone(), { page } = t; await t.live(); await page.click('#films [data-film=negative]');
     const bright = () => page.evaluate(() => { const c = document.createElement('canvas'); c.width = c.height = 1; const g = c.getContext('2d'); g.filter = 'blur(0)'; const s = document.createElement('canvas'); s.width = s.height = 32; s.getContext('2d').drawImage(document.getElementById('finder'), 0, 0, 32, 32); const d = s.getContext('2d').getImageData(0, 0, 32, 32).data; let n = 0; for (let i = 0; i < d.length; i += 4) n += d[i] + d[i + 1] + d[i + 2]; return n / 3072; });
-    await page.waitForTimeout(300); const before = await bright(); for (let i = 0; i < 4; i++) await page.click('#evUp'); equal(await t.text('evNow'), '+1.3', 'exposure'); await page.waitForTimeout(300); assert(await bright() > before + 12, 'a brighter picture');
-    await page.click('#tuneGo'); await page.fill('#s-warm', '4'); await page.fill('#s-grain', '3'); await page.check('#stamp'); await page.check('#grid'); await page.waitForTimeout(300); await t.shot('g-3-tune');
-    await page.fill('#recipeName', 'Summer'); await page.press('#recipeName', 'Enter'); equal([await t.text('filmName'), await t.text('filmLike')], ['Summer', 'your recipe, on Negative'], 'recipe'); await page.waitForTimeout(400); await t.shot('g-4-recipe');
-    await page.reload(); await t.live(); equal([await t.text('filmName'), await t.text('evNow')], ['Summer', '+1.3'], 'after reopening'); await page.click('#tuneGo'); await page.click('#forget'); equal(await t.text('filmName'), 'Negative', 'after deleting'); await page.click('#reset'); equal(await t.text('evNow'), '0', 'reset'); await t.done();
+    await page.waitForTimeout(300); const before = await bright(), box = await page.locator('#finder').boundingBox(), x = box.x + box.width / 2, y = box.y + box.height / 2;
+    await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x, y - 20); await page.mouse.move(x, y - 124); equal(await page.isVisible('#sun'), true, 'says the brightness'); await page.mouse.up(); equal(await t.text('o-ev'), '+1.3', 'brightness, by dragging up'); await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + 60, y - 20); await page.mouse.move(x + 160, y - 40); await page.mouse.up(); equal(await t.text('o-ev'), '+1.3', 'a sideways swipe changes nothing'); await page.waitForTimeout(300); assert(await bright() > before + 12, 'a brighter picture');
+    await page.click('#tuneGo'); await adjust(page, 'warm', 4); await adjust(page, 'grain', 3); equal([await t.text('o-warm'), await t.text('o-grain')], ['+4', 'High'], 'values'); await page.click('#tools [data-tool=stamp]'); await page.click('#tools [data-tool=grid]'); equal([await t.text('o-stamp'), await t.text('o-grid')], ['On', 'On'], 'switches'); await page.waitForTimeout(300); await t.shot('g-3-tune');
+    await page.click('#nameGo'); await page.fill('#recipeName', 'Summer'); await page.press('#recipeName', 'Enter'); equal([await t.text('filmName'), await t.text('filmLike')], ['Summer', 'your recipe, on Negative'], 'recipe'); await page.waitForTimeout(400); await t.shot('g-4-recipe');
+    await page.reload(); await t.live(); equal([await t.text('filmName'), await t.text('o-ev')], ['Summer', '+1.3'], 'after reopening'); await page.click('#tuneGo'); await page.click('#forget'); equal(await t.text('filmName'), 'Summer', 'asks before deleting'); await page.click('#forget'); equal([await t.text('filmName'), await t.text('o-ev')], ['Negative', '0'], 'after deleting, the first film is as it was'); await t.done();
   },
   'iPhone: save to Photos, backing out, second tap': async () => {
     const t = await phone({ iphone: true }), { page } = t; await t.live(); await page.click('#shutter'); await t.shots(1); await page.click('#rollGo'); equal(await t.text('saveAll'), 'Save', 'button'); assert(/tap Save Image for Photos, or Save to Files to pick a folder/.test(await t.text('rollWhere')), 'says how to pick a folder'); await t.shot('g-2-iphone'); await page.click('#rollAlbum'); await t.wait(() => document.getElementById('album').open); equal(await page.getAttribute('#album a', 'href'), 'shortcuts://create-shortcut', 'opens Shortcuts'); await t.shot('g-12-album'); await page.click('#albumDone');

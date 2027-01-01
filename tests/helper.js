@@ -42,4 +42,16 @@ const pixels = (page, tune, extra = '') => page.evaluate(([tune, extra]) => {   
   const lab = new Film.Lab(); lab.look(Film.LOOKS.find(l => l.id === 'standard'), { grain: 0, ...tune }); lab.draw(c, 400, 300, extra ? { mirror: true } : {}); const o = Object.assign(document.createElement('canvas'), { width: 400, height: 300 }).getContext('2d'); o.drawImage(lab.canvas, 0, 0);
   return [[90, 70], [150, 70], [90, 120], [250, 70], [90, 230], [310, 70], [310, 120]].map(([x, y]) => o.getImageData(x, y, 1, 1).data[1]);
 }, [tune, extra]);
-module.exports = { pixels, phone, serve, assert, equal, fixture, root };
+// Sets one of the adjustments, as a person would: pick it, then move the slider.
+const adjust = async (page, tool, value) => { await page.click(`#tools [data-tool=${tool}]`); await page.fill('#dial', String(value)); };
+// What a canvas shows, as the exact average colour of each of 8 × 8 parts.
+const colours = (page, css) => page.evaluate(css => [...document.querySelectorAll(css)].map(c => {
+  const G = 8, g = Object.assign(document.createElement('canvas'), { width: c.width, height: c.height }).getContext('2d', { willReadFrequently: true }); g.drawImage(c, 0, 0);
+  const d = g.getImageData(0, 0, c.width, c.height).data, sum = new Float64Array(G * G * 3), n = new Float64Array(G * G);
+  for (let y = 0, i = 0; y < c.height; y++) for (let x = 0; x < c.width; x++, i += 4) { const q = Math.floor(y / c.height * G) * G + Math.floor(x / c.width * G); n[q]++; for (let j = 0; j < 3; j++) sum[q * 3 + j] += d[i + j]; }
+  return [c.film?.id, [...sum].map((v, i) => v / n[Math.floor(i / 3)])];
+}), css);
+// Every film's small picture, once all of them are drawn.
+const thumbs = async (page, root) => { await page.waitForFunction(r => [...document.querySelectorAll(r + ' canvas')].every(c => c.width !== 300), root, { timeout: 15000 }); await page.waitForTimeout(300); return colours(page, root + ' canvas'); };
+const apart = (a, b) => a.reduce((n, v, i) => n + Math.abs(v - b[i]), 0) / a.length;
+module.exports = { adjust, colours, thumbs, apart, pixels, phone, serve, assert, equal, fixture, root };

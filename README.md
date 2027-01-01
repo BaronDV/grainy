@@ -8,7 +8,8 @@ On iPhone, open the link in Safari, tap Share, then Add to Home Screen for the f
 
 - **Your shots stay on your phone.** Nothing is uploaded. They wait in the app's roll until you save them to Photos, so save before deleting the app.
 - **Six films follow recipes photographers shared online**, by Fuji X Weekly, Emadeluca89, Gr.scha, Osanbilgi and giuseppearts, matched by eye.
-- **Adjust any film** (exposure, warmth, highlights, shadows, colour, grain, glow) and save it as your own recipe.
+- **Compare every film at once**, live from your camera, before you pick one.
+- **Adjust any film** (brightness, warmth, highlights, shadows, colour, grain, glow) and save it as a film of your own.
 - **Open photos and videos you already have** and give them the same looks.
 
 Grainy isn't made by or connected with Fujifilm. Its films are independent looks inspired by Fujifilm's film simulations, whose names belong to Fujifilm. The makers of the recipes aren't connected with it either.

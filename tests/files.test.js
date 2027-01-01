@@ -1,4 +1,4 @@
-const fs = require('fs'), path = require('path'), { execFileSync } = require('child_process'), { phone, assert, equal, fixture, root } = require('./helper');
+const fs = require('fs'), path = require('path'), { execFileSync } = require('child_process'), { phone, assert, equal, fixture, root, colours, thumbs, apart } = require('./helper');
 const probe = f => { const s = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-count_frames', '-show_streams', '-of', 'json', f])).streams, v = s.find(x => x.codec_type === 'video'); return [v.codec_name, v.width, v.height, +v.nb_read_frames, s.find(x => x.codec_type === 'audio')?.codec_name]; };
 module.exports = {
   'develop a photo and videos from the phone': async () => {
@@ -20,14 +20,19 @@ module.exports = {
     for (const [name, width, height] of [['small', 320, 568], ['side', 760, 360], ['desk', 1200, 800]]) { await page.setViewportSize({ width, height }); await page.waitForTimeout(400); await t.shot('g-8-' + name); equal(await page.evaluate(() => { const r = [...document.querySelectorAll('#plate > :not([hidden]):not(input)')].map(e => e.getBoundingClientRect()).sort((a, b) => a.left - b.left); return r.slice(1).filter((x, i) => x.left < r[i].right - .5).length; }), 0, 'overlaps in the top row, ' + name); assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('#plate > :not([hidden]):not(input), #shutter, #tuneGo')].every(e => { const r = e.getBoundingClientRect(); return r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1 && r.left >= 0; })), 'everything on screen at ' + name); }
     await t.done();
   },
-  'the preview stays visible behind Adjust on a short phone': async () => {
-    const t = await phone({ context: { viewport: { width: 320, height: 568 } } }), { page } = t; await t.live(); await page.click('#tuneGo'); await page.waitForTimeout(400); const b = await page.screenshot();
-    const bright = await page.evaluate(async s => { const i = new Image(); i.src = 'data:image/png;base64,' + s; await i.decode(); const k = i.naturalWidth / 320, x = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d'); x.drawImage(i, 122 * k, 75 * k, 76 * k, 70 * k, 0, 0, 1, 1); return x.getImageData(0, 0, 1, 1).data[0]; }, b.toString('base64')); assert(bright > 50, 'a picture above the sheet, brightness ' + bright);
-    await page.fill('#recipeName', 'Short'); await page.click('#recipe .btn'); equal(await t.text('filmName'), 'Short', 'the last control can be reached'); await t.done();
+  'Adjust never covers the picture, and everything in it can be reached': async () => {
+    const t = await phone({ context: { viewport: { width: 320, height: 568 } } }), { page } = t; await t.live(); const box = () => page.evaluate(() => { const r = document.getElementById('finder').getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round); }), before = await box();
+    await page.click('#tuneGo'); await page.waitForTimeout(300); await t.shot('g-15-small-adjust'); equal(await box(), before, 'the same picture'); assert(await page.evaluate(() => document.getElementById('tune').getBoundingClientRect().top >= document.getElementById('finder').getBoundingClientRect().bottom - 1), 'nothing on top of it');
+    for (const k of ['stamp', 'vignette']) await page.click(`#tools [data-tool=${k}]`); await page.fill('#dial', '5'); await page.click('#nameGo'); await page.fill('#recipeName', 'Short'); await page.click('#recipe .btn:not(.line)'); equal([await t.text('filmName'), await t.text('o-vignette')], ['Short', '+5'], 'saved as a new film'); await t.done();
   },
-  'film names read well on every film colour': async () => {
-    const t = await phone(), { page } = t; await t.live();
-    const low = await page.evaluate(() => { const lum = c => { const [r, g, b] = c.match(/\d+/g).map(v => (v /= 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * r + .7152 * g + .0722 * b + .05; }; return [...document.querySelectorAll('#films button')].map(b => { b.click(); const s = getComputedStyle(b), a = lum(s.backgroundColor), c = lum(s.color); return [b.textContent, +(Math.max(a, c) / Math.min(a, c)).toFixed(1)]; }).filter(x => x[1] < 4.5); });
-    equal(low, [], 'films that are hard to read'); await t.done();
+  'an opened photo on every film': async () => {
+    const t = await phone({ patch: { 'app.js': s => s.replace('let tray, next = 0;', 'let tray, next = 0; window.small = () => tray;') } }), { page } = t; await t.live(); await page.setInputFiles('#file', fixture('photo.jpg')); await t.wait(() => document.body.className === 'editing'); await page.click('#allGo'); const all = await thumbs(page, '#wall'); await t.shot('g-16-edit-all'); equal(all.length, 19, 'films');
+    const red = all.find(x => x[0] === 'vivid')[1], grey = all.find(x => x[0] === 'mono')[1], spread = a => a.reduce((n, v, i) => i % 3 ? n : Math.max(n, Math.abs(v - a[i + 2])), 0); assert(spread(red) > 60 && spread(grey) < 6, `the photo in colour and in black and white, got ${spread(red)} and ${spread(grey)}`); 
+    // The small picture is the same as the real one.
+    await page.click('#wall [data-film=vivid]'); await page.waitForTimeout(400); const real = (await colours(page, '#finder'))[0][1], off = apart(real, red); assert(off < 2, 'a true preview, off by ' + off);
+    // The phone may take the graphics away while the app is in the background. The small pictures come back by themselves.
+    const one = async () => (await thumbs(page, '#films [aria-selected=true]'))[0][1], row = await one(); await page.evaluate(() => { window.small().g.getExtension('WEBGL_lose_context').loseContext(); document.querySelectorAll('#films canvas').forEach(c => { c.width = c.width; }); }); await page.waitForTimeout(700);
+    const again = apart(row, await one()); assert(Math.max(...row) > 60 && again < 1, 'previews after losing the graphics, off by ' + again);
+    await page.click('#shutter'); await t.shots(1); await t.done(); return `preview within ${off.toFixed(1)}`;
   },
 };

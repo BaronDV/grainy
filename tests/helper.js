@@ -24,7 +24,7 @@ async function phone(o = {}) {
   const wait = (f, a, ms = 12000) => page.waitForFunction(f, a, { timeout: ms }), text = id => page.textContent('#' + id);
   return {
     page, context, browser, server, wait, text, problems,
-    live: () => wait(() => /MP|p$/.test(document.getElementById('info').textContent) && !document.getElementById('info').hidden),
+    live: () => wait(() => /MP|p$/.test(document.getElementById('view').dataset.size)),
     // That many shots in the roll, all of them safely stored.
     shots: n => wait(n => document.querySelectorAll('#shots button').length === n && document.getElementById('rollGo').ariaBusy !== 'true', n, 40000),
     shot: async f => { if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${f}.png` }); },

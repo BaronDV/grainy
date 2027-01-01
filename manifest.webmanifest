@@ -1,6 +1,6 @@
 {
   "name": "Grainy", "short_name": "Grainy", "description": "Shoot photos and video with classic film looks.",
-  "id": "./", "start_url": "./", "scope": "./", "display": "standalone", "background_color": "#1a1a19", "theme_color": "#1a1a19",
+  "id": "./", "start_url": "./", "scope": "./", "display": "standalone", "background_color": "#0c0c0c", "theme_color": "#0c0c0c",
   "icons": [
     { "src": "icons/192.png", "sizes": "192x192", "type": "image/png" },
     { "src": "icons/512.png", "sizes": "512x512", "type": "image/png" },

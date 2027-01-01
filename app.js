@@ -2,8 +2,9 @@
 const $ = id => document.getElementById(id), { LOOKS, TUNE, Lab, frame } = Film;
 const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
 const home = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
-const PLACE = ios ? 'Photos' : 'your downloads', plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const SHAPES = { '3:2': 3 / 2, '4:3': 4 / 3, '1:1': 1, '16:9': 16 / 9 }, LIMIT = 5 * 60, MAX = 16e6;
+// Safari can't choose or remember a folder for a web app, but the iPhone's own save menu can.
+const where = list => { const kinds = new Set(list.map(s => s.kind)), word = kinds.size > 1 ? 'Item' : kinds.has('video') ? 'Video' : 'Image'; return ios ? `Next, tap Save ${list.length > 1 ? `${list.length} ${word}s` : word} for Photos, or Save to Files to pick a folder.` : 'Saves to your downloads folder.'; };
 const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 /* ---------- what is remembered ---------- */
@@ -38,7 +39,7 @@ function paint() {
   lab.draw(s, pw, ph, { crop: f.crop, mirror: selfie && mine.mode === 'photo', seed: Math.floor(performance.now() / 66) % 61 / 61 });
   const c = $('finder'), key = cw + 'x' + ch;
   if (c.dataset.fit !== key) { c.dataset.fit = key; c.style.width = cw + 'px'; c.style.height = ch + 'px'; $('lines').style.width = cw + 'px'; $('lines').style.height = ch + 'px'; }
-  if (!rec) { const mp = f.w * f.h / 1e6, text = edit ? '' : mine.mode === 'video' ? `${Math.min(pw, ph)}p` : `${mp < 9.5 ? mp.toFixed(1) : Math.round(mp)} MP`; if ($('info').textContent !== text) $('info').textContent = text; $('info').hidden = !text; }
+  if (!rec) { const mp = f.w * f.h / 1e6, text = edit ? '' : mine.mode === 'video' ? `${Math.min(pw, ph)}p` : `${mp < 9.5 ? mp.toFixed(1) : Math.round(mp)} MP`; $('view').dataset.size = text; $('info').hidden = true; }
 }
 const movieSize = f => { const k = Math.min(1, 1920 / Math.max(f.w, f.h)); return [Video.even(f.w * k), Video.even(f.h * k)]; };
 let last = -1, painted = 0;
@@ -52,7 +53,7 @@ addEventListener('resize', () => { dirty = true; });
 
 /* ---------- the camera ---------- */
 function halt() { stream?.getTracks().forEach(t => t.stop()); stream = null; cam.srcObject = null; $('torch').hidden = true; }
-function tell(title, text, go) { $('sayTitle').textContent = title; $('sayText').textContent = text; $('sayGo').textContent = go || 'Turn on the camera'; $('sayGo').hidden = go === ''; $('say').hidden = false; $('info').hidden = true; }
+function tell(title, text, go) { $('sayTitle').textContent = title; $('sayText').textContent = text; $('sayGo').textContent = go || 'Turn on the camera'; $('sayGo').hidden = go === ''; $('say').hidden = false; $('view').dataset.size = ''; }
 async function start() {
   const turn = ++starting; halt(); last = -1;
   if (!lab) return;
@@ -98,10 +99,13 @@ $('sayGo').onclick = start;
 const SLIDERS = [['warm', 'Warmth', -5, 5], ['tint', 'Tint', -5, 5], ['high', 'Highlights', -5, 5], ['low', 'Shadows', -5, 5], ['colour', 'Colour', -5, 5], ['grain', 'Grain', 0, 3], ['vignette', 'Vignette', 0, 5]];
 const signed = v => v > 0 ? '+' + v : String(v).replace('-', '−');
 function change(k, v) { const f = film(); mine.tunes[f.id] = { ...mine.tunes[f.id], [k]: v }; dirty = true; keep(); drawTune(); }
+// Words on a film's colour: its own second colour if that reads well, otherwise black or white.
+const light = hex => { const n = hex.length < 5 ? [...hex.slice(1)].map(c => c + c) : hex.slice(1).match(/../g), [r, g, b] = n.map(v => (v = parseInt(v, 16) / 255) <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * r + .7152 * g + .0722 * b + .05; };
+const apart = (a, b) => Math.max(light(a) / light(b), light(b) / light(a)), onto = (a, b) => apart(a, b) >= 4.5 ? b : apart(a, '#111111') > apart(a, '#ffffff') ? '#111111' : '#ffffff';
 function drawFilms() {
   $('films').replaceChildren(...films().map(f => {
-    const b = document.createElement('button'), s = document.createElement('span'); s.textContent = f.name; b.append(s);
-    b.style.setProperty('--a', f.box[0]); b.style.setProperty('--b', f.box[1]); b.setAttribute('role', 'option'); b.setAttribute('aria-selected', f.id === film().id); b.dataset.film = f.id;
+    const b = document.createElement('button'); b.textContent = f.name;
+    b.style.setProperty('--a', f.box[0]); b.style.setProperty('--b', onto(...f.box)); b.setAttribute('role', 'option'); b.setAttribute('aria-selected', f.id === film().id); b.dataset.film = f.id;
     b.onclick = () => { mine.film = f.id; dirty = true; keep(); for (const x of $('films').children) x.setAttribute('aria-selected', x === b); b.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' }); drawTune(); };
     return b;
   }));
@@ -144,7 +148,7 @@ function drawMode() {
   $('mode').hidden = $('flip').hidden = $('timer').hidden = !!edit; $('cancel').hidden = !edit; $('shape').textContent = shapeNow();
   $('mPhoto').checked = mine.mode === 'photo'; $('mVideo').checked = mine.mode === 'video';
   $('mode').classList.toggle('off', !!rec || busy); for (const i of ['shape', 'flip', 'timer', 'rollGo', 'cancel']) $(i).disabled = !!rec || busy && i !== 'cancel'; $('open').hidden = !!rec || !!edit;
-  $('shutter').setAttribute('aria-label', edit ? 'Keep it with this film' : rec ? 'Stop recording' : mine.mode === 'video' ? 'Start recording' : 'Take a photo'); $('info').classList.toggle('rec', !!rec); drawLens();
+  $('shutter').setAttribute('aria-label', edit ? 'Keep it with this film' : rec ? 'Stop recording' : mine.mode === 'video' ? 'Start recording' : 'Take a photo'); drawLens();
 }
 for (const i of ['mPhoto', 'mVideo']) $(i).onchange = () => { mine.mode = $(i).value; keep(); drawMode(); dirty = true; start(); };
 
@@ -233,7 +237,7 @@ async function keepEdit() {
   busy = false; $('shutter').disabled = false; relax(); drawMode();
 }
 
-/* ---------- the roll: shots wait here until they are saved to Photos ---------- */
+/* ---------- the roll: shots wait here until they are saved ---------- */
 let roll = []; const urls = new Map(), url = (id, blob) => { if (!urls.has(id)) urls.set(id, URL.createObjectURL(blob)); return urls.get(id); };
 // Kept as plain bytes in 8 MB pieces, because Safari can lose stored Blobs and a long video is too big to read whole.
 // The pieces go in first and the shot's own row last, so a row always means a complete file.
@@ -264,16 +268,16 @@ async function add(shot) {
   Object.assign(shot, { type: shot.blob.type, id: Date.now() * 100 + count++ % 100, saved: false, name: `Grainy ${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())} ${two(now.getHours())}.${two(now.getMinutes())}.${two(now.getSeconds())}-${two(count % 100)}.${shot.kind === 'photo' ? 'jpg' : shot.blob.type.includes('webm') ? 'webm' : 'mp4'}`, film: film().name });
   roll.unshift(shot); drawRoll();
   storing++; $('rollGo').ariaBusy = 'true';
-  try { await keepShot(shot); } catch (e) { console.warn('roll:', e); erase(shot.id).catch(() => {}); note(`${e?.name === 'QuotaExceededError' ? 'Your phone is low on space' : 'Grainy couldn’t keep a copy'}. Save this to ${PLACE} before you close the app.`, 9000); }
+  try { await keepShot(shot); } catch (e) { console.warn('roll:', e); erase(shot.id).catch(() => {}); note(`${e?.name === 'QuotaExceededError' ? 'Your phone is low on space' : 'Grainy couldn’t keep a copy'}. Save this before you close the app.`, 9000); }
   if (!--storing) $('rollGo').ariaBusy = 'false';
 }
 const waiting = () => roll.filter(s => !s.saved), BATCH = 20;
 function drawRoll() {
   const n = waiting().length, top = roll[0], videos = waiting().filter(s => s.kind === 'video').length;
   $('last').hidden = !top; $('none').hidden = !!top; if (top) $('last').src = url('t' + top.id, top.thumb); $('left').hidden = !n; $('left').textContent = n; $('rollGo').setAttribute('aria-label', `Your roll, ${n ? n + ' not saved yet' : roll.length ? 'all saved' : 'empty'}`);
-  $('rollText').textContent = !roll.length ? 'Nothing here yet. Your photos and videos wait here until you save them.' : n ? `${plural(n, 'shot')} not in ${PLACE} yet. ${n === 1 ? 'It stays' : 'They stay'} only in Grainy until you save.` : `Everything here is in ${PLACE}.`;
-  $('saveAll').hidden = !n; $('saveAll').textContent = n > BATCH ? `Save the next ${BATCH} to ${PLACE}` : n === 1 ? `Save to ${PLACE}` : `Save all ${n} to ${PLACE}`; $('clear').hidden = roll.length === n;
-  $('shots').replaceChildren(...roll.map(s => { const b = document.createElement('button'), i = document.createElement('img'), t = document.createElement('span'); i.alt = ''; i.src = url('t' + s.id, s.thumb); t.textContent = [s.kind === 'video' ? clock(s.seconds) : '', s.saved ? 'Saved' : ''].filter(Boolean).join(', '); t.hidden = !t.textContent; b.setAttribute('aria-label', `${s.kind}, ${s.film}${s.saved ? ', saved' : ''}`); b.append(i, t); b.onclick = () => view(s); return b; }));
+  $('rollText').textContent = !roll.length ? 'Nothing here yet. Your photos and videos wait here until you save them.' : n ? `${n} not saved yet. Until you save, ${n === 1 ? 'it’s' : 'they’re'} only in Grainy.` : 'All saved.';
+  $('saveAll').hidden = !n; $('saveAll').textContent = n > BATCH ? `Save the next ${BATCH}` : n === 1 ? 'Save' : `Save all ${n}`; $('rollWhere').hidden = !n; $('rollWhere').textContent = where(waiting().slice(0, BATCH)); $('clear').hidden = roll.length === n;
+  $('shots').replaceChildren(...roll.map(s => { const b = document.createElement('button'), i = document.createElement('img'), t = document.createElement('span'); i.alt = ''; i.src = url('t' + s.id, s.thumb); t.textContent = s.kind === 'video' ? clock(s.seconds) : ''; b.setAttribute('aria-label', `${s.kind}, ${s.film}${s.saved ? ', saved' : ''}`); b.append(i, t); if (s.saved) b.insertAdjacentHTML('beforeend', '<svg><use href="#i-done"/></svg>'); b.onclick = () => view(s); return b; }));
 }
 // Resolves true once handed over, false if the person backed out. Throws 'again' if the phone wants a fresh tap.
 async function send(files) {
@@ -284,20 +288,20 @@ async function send(files) {
   for (const f of files) { const a = document.createElement('a'), u = URL.createObjectURL(f); a.href = u; a.download = f.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 6e4); if (files.length > 1) await new Promise(r => setTimeout(r, 350)); }
   return true;
 }
-async function save(list, where) {
+async function save(list, told) {
   try {
     const files = []; for (const s of list) files.push(new File([await fileOf(s)], s.name, { type: s.type }));
-    if (!await send(files)) return void (where.textContent = 'Not saved. Tap again when you’re ready.');
+    if (!await send(files)) return void (told.textContent = 'Not saved. Tap again when you’re ready.');
     for (const s of list) { s.saved = true; if (s.small) store(['roll'], 'readwrite', r => r.put(row(s))).catch(() => {}); }
-    drawRoll(); where.textContent = ios ? `Done, if you chose Save ${list.length > 1 ? list.length + ' Items' : list[0].kind === 'photo' ? 'Image' : 'Video'}.` : 'Done.';
-  } catch (e) { console.warn(e); where.textContent = e.code === 'again' ? 'Ready. Tap once more to save.' : 'That could not be saved. Try fewer at once.'; }
+    drawRoll(); told.textContent = ios ? 'Done, if you chose a place to save.' : 'Done.';
+  } catch (e) { console.warn(e); told.textContent = e.code === 'again' ? 'Ready. Tap once more to save.' : 'That could not be saved. Try fewer at once.'; }
 }
 async function remove(list) { for (const s of list) { await erase(s.id).catch(() => {}); for (const k of [s.id, 't' + s.id]) { URL.revokeObjectURL(urls.get(k)); urls.delete(k); } } roll = roll.filter(s => !list.includes(s)); drawRoll(); }
 let seen, sure;
 function view(s) {
   seen = s; const el = document.createElement(s.kind === 'photo' ? 'img' : 'video'); if (s.kind === 'video') Object.assign(el, { controls: true, playsInline: true, loop: true }); else el.alt = `Photo on ${s.film}`;
   fileOf(s).then(b => { if (seen === s) el.src = url(s.id, b); }, e => { console.warn(e); $('shotText').textContent = 'This one could not be opened.'; });
-  $('big').replaceChildren(el); $('shotText').textContent = `${s.film}, ${s.w} × ${s.h}${s.saved ? `. In ${PLACE}.` : ''}`; $('saveOne').textContent = s.saved ? 'Save again' : `Save to ${PLACE}`; calm(); $('shot').showModal();
+  $('big').replaceChildren(el); $('shotText').textContent = `${s.film}, ${s.w} × ${s.h}`; $('saveOne').textContent = s.saved ? 'Save again' : 'Save'; $('shotWhere').textContent = where([s]); calm(); $('shot').showModal();
 }
 const calm = () => { clearTimeout(sure); sure = 0; $('drop').textContent = 'Delete'; };
 $('drop').onclick = async () => { if (!sure) { $('drop').textContent = 'Delete for good?'; sure = setTimeout(calm, 4000); return; } calm(); await remove([seen]); $('shot').close(); };

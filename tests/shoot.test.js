@@ -5,7 +5,7 @@ const mean = f => [...spawnSync('ffmpeg', ['-v', 'error', '-i', f, '-frames:v', 
 module.exports = {
   'take photos on two films, keep them after closing, save them': async () => {
     // Small pieces, so a photo is stored in several and has to be put back together.
-    const t = await phone({ patch: { 'app.js': s => s.replace('PIECE = 8 * 2 ** 20', 'PIECE = 5e4') } }), { page } = t; await t.live(); await page.waitForTimeout(400); await t.shot('g-1-camera'); equal(await t.text('info'), '1.1 MP', 'size shown');
+    const t = await phone({ patch: { 'app.js': s => s.replace('PIECE = 8 * 2 ** 20', 'PIECE = 5e4') } }), { page } = t; await t.live(); await page.waitForTimeout(400); await t.shot('g-1-camera'); equal(await page.getAttribute('#view', 'data-size'), '1.1 MP', 'size');
     await page.click('#shutter'); await t.shots(1); await page.click('#films [data-film=downtown]'); equal([await t.text('filmName'), await t.text('filmLike')], ['Downtown', 'teal sky, warm stone'], 'Downtown'); await page.waitForTimeout(300); await t.shot('g-9-downtown'); await page.click('#films [data-film=mono]'); equal(await t.text('filmLike'), 'like Acros', 'film name'); await page.waitForTimeout(300); await page.click('#shutter'); await t.shots(2); equal(await t.text('left'), '2', 'unsaved count');
     await page.reload(); await t.live(); await t.shots(2); await page.click('#rollGo'); await page.click('#shots button'); await t.wait(() => document.querySelector('#big img')?.naturalWidth === 853); await page.click('#shotDone'); await page.click('#rollDone'); equal(await page.getAttribute('#films [aria-selected=true]', 'data-film'), 'mono', 'film remembered');
     const files = await t.save(), sizes = files.map(f => [probe(f).w, probe(f).h]); equal(sizes, [[853, 1280], [853, 1280]], 'size at 3:2'); for (const f of files) equal(spawnSync('ffmpeg', ['-v', 'error', '-i', f, '-f', 'null', '-']).stderr.toString(), '', 'a whole file');
@@ -22,8 +22,8 @@ module.exports = {
     await page.reload(); await t.live(); equal([await t.text('filmName'), await t.text('evNow')], ['Summer', '+1.3'], 'after reopening'); await page.click('#tuneGo'); await page.click('#forget'); equal(await t.text('filmName'), 'Negative', 'after deleting'); await page.click('#reset'); equal(await t.text('evNow'), '0', 'reset'); await t.done();
   },
   'iPhone: save to Photos, backing out, second tap': async () => {
-    const t = await phone({ iphone: true }), { page } = t; await t.live(); await page.click('#shutter'); await t.shots(1); await page.click('#rollGo'); equal(await t.text('saveAll'), 'Save to Photos', 'button');
+    const t = await phone({ iphone: true }), { page } = t; await t.live(); await page.click('#shutter'); await t.shots(1); await page.click('#rollGo'); equal(await t.text('saveAll'), 'Save', 'button'); assert(/tap Save Image for Photos, or Save to Files to pick a folder/.test(await t.text('rollWhere')), 'says how to pick a folder'); await t.shot('g-2-iphone');
     await page.evaluate(() => { window.reply = 'AbortError'; }); await page.click('#saveAll'); await t.wait(() => /Not saved/.test(document.getElementById('rollText').textContent)); await page.evaluate(() => { window.reply = 'NotAllowedError'; }); await page.click('#saveAll'); await t.wait(() => /Tap once more/.test(document.getElementById('rollText').textContent));
-    await page.click('#saveAll'); await t.wait(() => /Done, if you chose Save Image/.test(document.getElementById('rollText').textContent)); equal(await page.evaluate(() => window.shared.map(f => [f.length, f[0].type])), [[1, 'image/jpeg']], 'shared'); await t.done();
+    await page.click('#saveAll'); await t.wait(() => /Done, if you chose a place/.test(document.getElementById('rollText').textContent)); equal(await page.evaluate(() => window.shared.map(f => [f.length, f[0].type])), [[1, 'image/jpeg']], 'shared'); await t.done();
   },
 };

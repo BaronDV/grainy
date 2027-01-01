@@ -17,7 +17,7 @@ const Film = (() => {
     { id: 'bleach', name: 'Bleach', like: 'Eterna Bleach Bypass', box: ['#b9bdb6', '#111'], c: [0, .125, .46, .83, 1], sat: .36, hue: {}, lo: [-.004, -.004], hi: [-.002, .006] },
     { id: 'mono', name: 'Mono', like: 'Acros', box: ['#111', '#fff'], c: [.004, .18, .49, .8, 1], mono: [.28, .6, .12] },
     { id: 'monored', name: 'Mono red', like: 'Acros with a red filter', box: ['#111', '#ff5a4d'], c: [0, .165, .48, .81, 1], mono: [.78, .2, .02] },
-    { id: 'sepia', name: 'Sepia', box: ['#8b6239', '#fdeed2'], c: [.03, .22, .5, .77, .96], mono: [.3, .59, .11], lo: [.012, .026], mid: [.016, .046], hi: [.008, .034] },
+    { id: 'sepia', name: 'Sepia', about: 'faded brown', box: ['#8b6239', '#fdeed2'], c: [.03, .22, .5, .77, .96], mono: [.3, .59, .11], lo: [.012, .026], mid: [.016, .046], hi: [.008, .034] },
   ];
   const TUNE = { ev: 0, warm: 0, tint: 0, high: 0, low: 0, colour: 0, grain: 1, vignette: 0 };   // ev −2…2, grain 0…3, the rest −5…5 or 0…5
 

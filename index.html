@@ -4,7 +4,7 @@
 <meta name="description" content="Shoot photos and video with classic film looks, straight from your browser. Nothing is uploaded.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src 'self' blob: data:; media-src blob: mediastream:; worker-src 'self' blob:; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
-<meta name="referrer" content="no-referrer"><meta name="theme-color" content="#1a1a19">
+<meta name="referrer" content="no-referrer"><meta name="theme-color" content="#0c0c0c">
 <meta name="apple-mobile-web-app-title" content="Grainy"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta property="og:title" content="Grainy: a film camera for your phone"><meta property="og:description" content="Shoot photos and video with classic film looks, straight from your browser. Nothing is uploaded.">
 <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icons/192.png"><link rel="apple-touch-icon" href="icons/180.png">
@@ -16,40 +16,42 @@
   <symbol id="i-time" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 8.5v4.5l3 2M9 2h6"/></symbol>
   <symbol id="i-tune" viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></symbol>
   <symbol id="i-torch" viewBox="0 0 24 24"><path d="M13 2 5 14h6l-1 8 8-12h-6z"/></symbol>
+  <symbol id="i-done" viewBox="0 0 24 24"><path d="m4 12.5 5.5 5.5L20 7"/></symbol>
 </svg>
 <header id="plate">
-  <div id="mode" class="switch" role="radiogroup" aria-label="Photo or video"><label><input type="radio" name="mode" value="photo" id="mPhoto" checked>Photo</label><label><input type="radio" name="mode" value="video" id="mVideo">Video</label></div>
   <button id="cancel" class="key wide" hidden>Cancel</button>
-  <span class="gap"></span>
   <button id="timer" class="key" aria-label="Self-timer, off"><svg><use href="#i-time"/></svg><b></b></button>
   <button id="shape" class="key" aria-label="Picture shape">3:2</button>
+  <div id="mode" role="radiogroup" aria-label="Photo or video"><label><input type="radio" name="mode" value="photo" id="mPhoto" checked>Photo</label><label><input type="radio" name="mode" value="video" id="mVideo">Video</label></div>
+  <p id="info" hidden></p>
   <input type="file" id="file" accept="image/*,video/*"><label for="file" id="open" class="key" role="button" aria-label="Open a photo or video from your phone"><svg><use href="#i-open"/></svg></label>
   <button id="flip" class="key" aria-label="Switch between front and back camera"><svg><use href="#i-flip"/></svg></button>
 </header>
 <main id="view">
   <canvas id="finder"></canvas><div id="lines" hidden></div><div id="blink"></div>
-  <p id="info" hidden></p><button id="torch" hidden aria-label="Light" aria-pressed="false"><svg><use href="#i-torch"/></svg></button>
+  <button id="torch" hidden aria-label="Light" aria-pressed="false"><svg><use href="#i-torch"/></svg></button>
   <div id="lens"></div><p id="count" aria-live="assertive"></p>
   <div id="say" hidden><h1 id="sayTitle"></h1><p id="sayText"></p><div><button id="sayGo" class="btn">Turn on the camera</button><label for="file" class="btn line">Open a photo or video</label></div></div>
   <p id="note" role="status" hidden></p>
 </main>
 <section id="deck">
-  <div id="line"><p><b id="filmName"></b><span id="filmLike"></span></p><div id="ev" role="group" aria-label="Exposure"><button id="evDown" aria-label="Darker">−</button><output id="evNow">0</output><button id="evUp" aria-label="Brighter">+</button></div></div>
   <div id="films" role="listbox" aria-label="Film"></div>
+  <div id="line"><p id="filmLike"></p><div id="ev" role="group" aria-label="Brightness"><button id="evDown" aria-label="Darker">−</button><output id="evNow">0</output><button id="evUp" aria-label="Brighter">+</button></div></div>
   <div id="keys"><button id="rollGo" aria-label="Your roll, empty"><span id="none">Roll</span><img id="last" alt="" hidden><b id="left" hidden></b></button><button id="shutter" aria-label="Take a photo"><i></i></button><button id="tuneGo" aria-label="Adjust this film"><svg><use href="#i-tune"/></svg></button></div>
   <section id="tune" hidden aria-label="Adjust">
-    <div id="sliders"></div>
-    <div class="checks"><label><input type="checkbox" id="stamp">Date stamp</label><label><input type="checkbox" id="grid">Grid lines</label></div>
+    <header><h2 id="filmName"></h2><button class="text" id="reset">Reset</button><button class="text strong" id="tuneDone">Done</button></header>
+    <div id="tuneAll"><div id="sliders"></div>
+    <div class="checks"><label>Date stamp<input type="checkbox" id="stamp"></label><label>Grid lines<input type="checkbox" id="grid"></label></div>
     <form id="recipe"><input type="text" id="recipeName" maxlength="14" placeholder="Name your recipe" aria-label="Recipe name" autocomplete="off"><button class="btn line">Save recipe</button></form>
-    <div class="ends"><button class="btn line" id="reset">Reset</button><button class="btn line" id="forget" hidden>Delete recipe</button><button class="btn" id="tuneDone">Done</button></div>
+    <button class="text" id="forget" hidden>Delete this recipe</button></div>
   </section>
 </section>
 <dialog id="roll" aria-labelledby="rollTitle">
-  <header><h2 id="rollTitle">Your roll</h2><button class="btn line" id="rollDone">Done</button></header>
+  <header><h2 id="rollTitle">Roll</h2><button class="text" id="clear" hidden>Remove saved</button><button class="text strong" id="rollDone">Done</button></header>
   <p id="rollText" role="status"></p><div id="shots"></div>
-  <div class="ends"><button class="btn" id="saveAll"></button><button class="btn line" id="clear" hidden>Remove saved ones</button></div>
-  <p class="fine" id="fine">Grainy isn’t made by or connected with Fujifilm. Its films are independent looks inspired by the styles named beside them.</p>
+  <footer><button class="btn" id="saveAll"></button><p class="fine" id="rollWhere"></p>
+  <p class="fine" id="fine">Not made by or connected with Fujifilm. These are independent looks inspired by the styles they name.</p></footer>
 </dialog>
-<dialog id="shot" aria-label="One shot"><div id="big"></div><p id="shotText" role="status"></p><div class="ends"><button class="btn" id="saveOne"></button><button class="btn line" id="drop">Delete</button><button class="btn line" id="shotDone">Close</button></div></dialog>
+<dialog id="shot" aria-label="One shot"><header><p id="shotText" role="status"></p><button class="text strong" id="shotDone">Done</button></header><div id="big"></div><footer><button class="btn" id="saveOne"></button><p class="fine" id="shotWhere"></p><button class="text" id="drop">Delete</button></footer></dialog>
 <script src="lib/mediabunny.min.js"></script><script src="lib/aac-encoder.min.js"></script><script src="film.js"></script><script src="video.js"></script><script src="app.js"></script>
 </body></html>

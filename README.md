@@ -7,10 +7,11 @@ A film camera for your phone. Photos and video with live film looks, grain and a
 On iPhone, open the link in Safari, tap Share, then Add to Home Screen for the full screen. It needs iOS 16.4 or later for video.
 
 - **Your shots stay on your phone.** Nothing is uploaded. They wait in the app's roll until you save them to Photos, so save before deleting the app.
-- **Adjust any film** (exposure, warmth, highlights, shadows, colour, grain) and save it as your own recipe.
+- **Six films follow recipes photographers shared online**, by Fuji X Weekly, Emadeluca89, Gr.scha, Osanbilgi and giuseppearts, matched by eye.
+- **Adjust any film** (exposure, warmth, highlights, shadows, colour, grain, glow) and save it as your own recipe.
 - **Open photos and videos you already have** and give them the same looks.
 
-Grainy isn't made by or connected with Fujifilm. Its films are independent looks inspired by Fujifilm's film simulations, whose names belong to Fujifilm.
+Grainy isn't made by or connected with Fujifilm. Its films are independent looks inspired by Fujifilm's film simulations, whose names belong to Fujifilm. The makers of the recipes aren't connected with it either.
 
 ## For developers
 

@@ -37,4 +37,9 @@ async function phone(o = {}) {
     done: async () => { await context.close(); await browser.close(); server.close(); if (problems.length) throw Error('The page reported: ' + problems.join(' | ')); },
   };
 }
-module.exports = { phone, serve, assert, equal, fixture, root };
+const pixels = (page, tune, extra = '') => page.evaluate(([tune, extra]) => {   // a white square on black, through the glow
+  const c = Object.assign(document.createElement('canvas'), { width: 400, height: 300 }), g = c.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, 400, 300); g.fillStyle = '#fff'; g.fillRect(40, 30, 100, 80);
+  const lab = new Film.Lab(); lab.look(Film.LOOKS.find(l => l.id === 'standard'), { grain: 0, ...tune }); lab.draw(c, 400, 300, extra ? { mirror: true } : {}); const o = Object.assign(document.createElement('canvas'), { width: 400, height: 300 }).getContext('2d'); o.drawImage(lab.canvas, 0, 0);
+  return [[90, 70], [150, 70], [90, 120], [250, 70], [90, 230], [310, 70], [310, 120]].map(([x, y]) => o.getImageData(x, y, 1, 1).data[1]);
+}, [tune, extra]);
+module.exports = { pixels, phone, serve, assert, equal, fixture, root };

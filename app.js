@@ -3,7 +3,7 @@ const $ = id => document.getElementById(id), { LOOKS, TUNE, Lab, frame } = Film;
 const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
 const home = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
 const SHAPES = { '3:2': 3 / 2, '4:3': 4 / 3, '1:1': 1, '16:9': 16 / 9 }, LIMIT = 5 * 60, MAX = 16e6;
-// Safari can't choose or remember a folder for a web app, but the iPhone's own save menu can.
+// Safari can't choose a folder or album for a web app, but the iPhone's own save menu can, and a shortcut can add an album to it.
 const where = list => { const kinds = new Set(list.map(s => s.kind)), word = kinds.size > 1 ? 'Item' : kinds.has('video') ? 'Video' : 'Image'; return ios ? `Next, tap Save ${list.length > 1 ? `${list.length} ${word}s` : word} for Photos, or Save to Files to pick a folder.` : 'Saves to your downloads folder.'; };
 const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
@@ -96,7 +96,8 @@ $('flip').onclick = () => { facing = facing === 'user' ? 'environment' : 'user';
 $('sayGo').onclick = start;
 
 /* ---------- film, exposure, adjustments ---------- */
-const SLIDERS = [['warm', 'Warmth', -5, 5], ['tint', 'Tint', -5, 5], ['high', 'Highlights', -5, 5], ['low', 'Shadows', -5, 5], ['colour', 'Colour', -5, 5], ['grain', 'Grain', 0, 3], ['vignette', 'Vignette', 0, 5]];
+const SLIDERS = [['warm', 'Warmth', -5, 5], ['tint', 'Tint', -5, 5], ['high', 'Highlights', -5, 5], ['low', 'Shadows', -5, 5], ['colour', 'Colour', -5, 5], ['grain', 'Grain', 0, 3], ['size', 'Grain size', 0, 2], ['glow', 'Glow', 0, 5], ['vignette', 'Vignette', 0, 5]];
+const WORDS = { grain: ['Off', 'Low', 'Mid', 'High'], size: ['S', 'M', 'L'] };
 const signed = v => v > 0 ? '+' + v : String(v).replace('-', '−');
 function change(k, v) { const f = film(); mine.tunes[f.id] = { ...mine.tunes[f.id], [k]: v }; dirty = true; keep(); drawTune(); }
 // Words on a film's colour: its own second colour if that reads well, otherwise black or white.
@@ -115,7 +116,7 @@ function drawTune() {
   const f = film(), t = tune();
   $('filmName').textContent = f.name; $('filmLike').textContent = f.mine ? f.like : f.like ? `like ${f.like}` : f.about || '';
   $('evNow').textContent = t.ev ? signed(Math.round(t.ev * 10) / 10) : '0'; $('evDown').disabled = t.ev <= -2; $('evUp').disabled = t.ev >= 2;
-  for (const [k] of SLIDERS) { $('s-' + k).value = t[k]; $('o-' + k).textContent = k === 'grain' ? ['Off', 'Low', 'Mid', 'High'][t[k]] : signed(t[k]); }
+  for (const [k] of SLIDERS) { $('s-' + k).value = t[k]; $('o-' + k).textContent = WORDS[k]?.[t[k]] ?? signed(t[k]); }
   $('forget').hidden = !f.mine; $('stamp').checked = mine.stamp; $('grid').checked = mine.grid; $('lines').hidden = !mine.grid;
 }
 for (const [k, name, min, max] of SLIDERS) {
@@ -276,7 +277,7 @@ function drawRoll() {
   const n = waiting().length, top = roll[0], videos = waiting().filter(s => s.kind === 'video').length;
   $('last').hidden = !top; $('none').hidden = !!top; if (top) $('last').src = url('t' + top.id, top.thumb); $('left').hidden = !n; $('left').textContent = n; $('rollGo').setAttribute('aria-label', `Your roll, ${n ? n + ' not saved yet' : roll.length ? 'all saved' : 'empty'}`);
   $('rollText').textContent = !roll.length ? 'Nothing here yet. Your photos and videos wait here until you save them.' : n ? `${n} not saved yet. Until you save, ${n === 1 ? 'it’s' : 'they’re'} only in Grainy.` : 'All saved.';
-  $('saveAll').hidden = !n; $('saveAll').textContent = n > BATCH ? `Save the next ${BATCH}` : n === 1 ? 'Save' : `Save all ${n}`; $('rollWhere').hidden = !n; $('rollWhere').textContent = where(waiting().slice(0, BATCH)); $('clear').hidden = roll.length === n;
+  $('saveAll').hidden = !n; $('saveAll').textContent = n > BATCH ? `Save the next ${BATCH}` : n === 1 ? 'Save' : `Save all ${n}`; $('rollWhere').hidden = !n; $('rollAlbum').hidden = !n || !ios; $('rollWhere').textContent = where(waiting().slice(0, BATCH)); $('clear').hidden = roll.length === n;
   $('shots').replaceChildren(...roll.map(s => { const b = document.createElement('button'), i = document.createElement('img'), t = document.createElement('span'); i.alt = ''; i.src = url('t' + s.id, s.thumb); t.textContent = s.kind === 'video' ? clock(s.seconds) : ''; b.setAttribute('aria-label', `${s.kind}, ${s.film}${s.saved ? ', saved' : ''}`); b.append(i, t); if (s.saved) b.insertAdjacentHTML('beforeend', '<svg><use href="#i-done"/></svg>'); b.onclick = () => view(s); return b; }));
 }
 // Resolves true once handed over, false if the person backed out. Throws 'again' if the phone wants a fresh tap.
@@ -301,12 +302,13 @@ let seen, sure;
 function view(s) {
   seen = s; const el = document.createElement(s.kind === 'photo' ? 'img' : 'video'); if (s.kind === 'video') Object.assign(el, { controls: true, playsInline: true, loop: true }); else el.alt = `Photo on ${s.film}`;
   fileOf(s).then(b => { if (seen === s) el.src = url(s.id, b); }, e => { console.warn(e); $('shotText').textContent = 'This one could not be opened.'; });
-  $('big').replaceChildren(el); $('shotText').textContent = `${s.film}, ${s.w} × ${s.h}`; $('saveOne').textContent = s.saved ? 'Save again' : 'Save'; $('shotWhere').textContent = where([s]); calm(); $('shot').showModal();
+  $('big').replaceChildren(el); $('shotText').textContent = `${s.film}, ${s.w} × ${s.h}`; $('saveOne').textContent = s.saved ? 'Save again' : 'Save'; $('shotWhere').textContent = where([s]); $('shotAlbum').hidden = !ios; calm(); $('shot').showModal();
 }
 const calm = () => { clearTimeout(sure); sure = 0; $('drop').textContent = 'Delete'; };
 $('drop').onclick = async () => { if (!sure) { $('drop').textContent = 'Delete for good?'; sure = setTimeout(calm, 4000); return; } calm(); await remove([seen]); $('shot').close(); };
 $('shot').onclose = () => { $('big').replaceChildren(); calm(); };
 $('shotDone').onclick = () => $('shot').close(); $('saveOne').onclick = () => save([seen], $('shotText'));
+for (const id of ['rollAlbum', 'shotAlbum']) $(id).onclick = () => $('album').showModal(); $('albumDone').onclick = () => $('album').close();
 $('rollGo').onclick = () => { drawRoll(); $('roll').showModal(); }; $('rollDone').onclick = () => $('roll').close();
 $('saveAll').onclick = () => save(waiting().slice(0, BATCH), $('rollText')); $('clear').onclick = () => remove(roll.filter(s => s.saved));
 

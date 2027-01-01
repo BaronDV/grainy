@@ -49,9 +49,22 @@
 <dialog id="roll" aria-labelledby="rollTitle">
   <header><h2 id="rollTitle">Roll</h2><button class="text" id="clear" hidden>Remove saved</button><button class="text strong" id="rollDone">Done</button></header>
   <p id="rollText" role="status"></p><div id="shots"></div>
-  <footer><button class="btn" id="saveAll"></button><p class="fine" id="rollWhere"></p>
-  <p class="fine" id="fine">Not made by or connected with Fujifilm. These are independent looks inspired by the styles they name.</p></footer>
+  <footer><button class="btn" id="saveAll"></button><p class="fine" id="rollWhere"></p><button class="text" id="rollAlbum" hidden>Save to one album</button>
+  <p class="fine" id="fine">Not made by or connected with Fujifilm. These are independent looks inspired by the styles they name. Recipe films are matched by eye to recipes shared online, and their makers aren’t connected with Grainy.</p></footer>
 </dialog>
-<dialog id="shot" aria-label="One shot"><header><p id="shotText" role="status"></p><button class="text strong" id="shotDone">Done</button></header><div id="big"></div><footer><button class="btn" id="saveOne"></button><p class="fine" id="shotWhere"></p><button class="text" id="drop">Delete</button></footer></dialog>
+<dialog id="shot" aria-label="One shot"><header><p id="shotText" role="status"></p><button class="text strong" id="shotDone">Done</button></header><div id="big"></div><footer><button class="btn" id="saveOne"></button><p class="fine" id="shotWhere"></p><button class="text" id="shotAlbum" hidden>Save to one album</button><button class="text" id="drop">Delete</button></footer></dialog>
+<dialog id="album" aria-labelledby="albumTitle">
+  <header><h2 id="albumTitle">Save to one album</h2><button class="text strong" id="albumDone">Done</button></header>
+  <div id="albumAll"><p>Apps opened from a link can’t choose a Photos album. Apple’s free Shortcuts app can, and you only set it up once.</p>
+  <ol>
+    <li>In Photos, make an album, such as “Grainy”.</li>
+    <li>Make a new shortcut. Search for <b>Save to Photo Album</b> and add it.<a class="btn line" href="shortcuts://create-shortcut">Open Shortcuts</a></li>
+    <li>In that action, tap <b>Recents</b> and choose your album.</li>
+    <li>Tap the name at the top and rename it <b>Save to Grainy</b>.</li>
+    <li>Tap <b>ⓘ</b>, turn on <b>Show in Share Sheet</b>, then Done. The action should now save <b>Shortcut Input</b>. If it doesn’t, tap that spot and choose it.</li>
+  </ol>
+  <h3>Each time you save</h3><p>Tap Save in Grainy, scroll down the menu, then tap <b>Save to Grainy</b>. The first time, allow it to use your photos.</p>
+  <p class="fine">To move it up the menu, scroll to the bottom and tap Edit Actions. Button names can differ a little between iOS versions.</p></div>
+</dialog>
 <script src="lib/mediabunny.min.js"></script><script src="lib/aac-encoder.min.js"></script><script src="film.js"></script><script src="video.js"></script><script src="app.js"></script>
 </body></html>

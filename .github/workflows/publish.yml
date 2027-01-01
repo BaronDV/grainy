@@ -23,7 +23,7 @@ jobs:
       - uses: actions/setup-node@v7
         with: { node-version: 22 }
       - run: npm install --no-audit --no-fund
-      - run: sudo apt-get update -q && sudo apt-get install -yq ffmpeg
+      - run: for try in 1 2 3; do timeout 120 sudo sh -c 'apt-get update -q && apt-get install -yq ffmpeg' && break; done; ffmpeg -version | head -1   # the mirror is sometimes very slow
       - if: matrix.safari
         run: npx playwright install --with-deps webkit
       - run: ${{ matrix.run }}

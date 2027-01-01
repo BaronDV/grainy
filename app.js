@@ -235,14 +235,37 @@ async function keepEdit() {
 
 /* ---------- the roll: shots wait here until they are saved to Photos ---------- */
 let roll = []; const urls = new Map(), url = (id, blob) => { if (!urls.has(id)) urls.set(id, URL.createObjectURL(blob)); return urls.get(id); };
-let opening; const db = () => opening ??= new Promise((ok, no) => { const r = indexedDB.open('grainy', 1); r.onupgradeneeded = () => r.result.createObjectStore('roll', { keyPath: 'id' }); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
-const store = async (mode, work) => { const t = (await db()).transaction('roll', mode), q = work(t.objectStore('roll')); return new Promise((ok, no) => { t.oncomplete = () => ok(q?.result); t.onerror = t.onabort = () => no(t.error); }); };
-let count = 0;
+// Kept as plain bytes in 8 MB pieces, because Safari can lose stored Blobs and a long video is too big to read whole.
+// The pieces go in first and the shot's own row last, so a row always means a complete file.
+const PIECE = 8 * 2 ** 20;
+let opening; const db = () => opening ??= new Promise((ok, no) => { const r = indexedDB.open('grainy', 1); r.onupgradeneeded = () => { r.result.createObjectStore('roll', { keyPath: 'id' }); r.result.createObjectStore('files'); }; r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+const store = async (names, mode, work) => { const t = (await db()).transaction(names, mode), q = work(...names.map(n => t.objectStore(n))); return new Promise((ok, no) => { t.oncomplete = () => ok(q?.result); t.onerror = t.onabort = () => no(t.error); }); };
+const row = ({ blob, thumb, ...s }) => s;   // the thumbnail is kept in it as bytes, in `small`
+async function keepShot(s) {
+  s.type = s.blob.type; s.pieces = Math.ceil(s.blob.size / PIECE); s.small = await s.thumb.arrayBuffer();
+  for (let n = 0; n < s.pieces; n++) { const bytes = await s.blob.slice(n * PIECE, (n + 1) * PIECE).arrayBuffer(); await store(['files'], 'readwrite', f => f.put(bytes, [s.id, n])); }
+  await store(['roll'], 'readwrite', r => r.put(row(s)));
+}
+async function fileOf(s) {
+  if (!s.blob) { const parts = []; for (let n = 0; n < s.pieces; n++) { const bytes = await store(['files'], 'readonly', f => f.get([s.id, n])); if (!bytes) throw Error('piece missing'); parts.push(new Blob([bytes])); } s.blob = new Blob(parts, { type: s.type }); }
+  return s.blob;
+}
+const erase = id => store(['roll', 'files'], 'readwrite', (r, f) => { r.delete(id); f.delete(IDBKeyRange.bound([id, 0], [id, Infinity])); });
+async function recall() {
+  const all = await store(['roll'], 'readonly', r => r.getAll()); for (const s of all) s.thumb = new Blob([s.small], { type: 'image/jpeg' });
+  roll = [...roll, ...all.reverse().filter(s => !roll.some(r => r.id === s.id))]; drawRoll();
+  // Pieces left behind when the app was closed while saving.
+  const keys = await store(['files'], 'readonly', f => f.getAllKeys()), old = (Date.now() - 36e5) * 100;
+  for (const id of new Set(keys.map(k => k[0]))) if (id < old && !roll.some(s => s.id === id)) await erase(id);
+}
+let count = 0, storing = 0;
 async function add(shot) {
   const now = new Date(), two = n => String(n).padStart(2, '0');
-  Object.assign(shot, { id: Date.now() * 100 + count++ % 100, saved: false, name: `Grainy ${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())} ${two(now.getHours())}.${two(now.getMinutes())}.${two(now.getSeconds())}-${two(count % 100)}.${shot.kind === 'photo' ? 'jpg' : shot.blob.type.includes('webm') ? 'webm' : 'mp4'}`, film: film().name });
+  Object.assign(shot, { type: shot.blob.type, id: Date.now() * 100 + count++ % 100, saved: false, name: `Grainy ${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())} ${two(now.getHours())}.${two(now.getMinutes())}.${two(now.getSeconds())}-${two(count % 100)}.${shot.kind === 'photo' ? 'jpg' : shot.blob.type.includes('webm') ? 'webm' : 'mp4'}`, film: film().name });
   roll.unshift(shot); drawRoll();
-  try { await store('readwrite', s => s.put(shot)); } catch (e) { console.warn(e); note(`Your phone is low on space. Save this to ${PLACE} before closing Grainy.`, 8000); }
+  storing++; $('rollGo').ariaBusy = 'true';
+  try { await keepShot(shot); } catch (e) { console.warn('roll:', e); erase(shot.id).catch(() => {}); note(`${e?.name === 'QuotaExceededError' ? 'Your phone is low on space' : 'Grainy couldn’t keep a copy'}. Save this to ${PLACE} before you close the app.`, 9000); }
+  if (!--storing) $('rollGo').ariaBusy = 'false';
 }
 const waiting = () => roll.filter(s => !s.saved), BATCH = 20;
 function drawRoll() {
@@ -263,15 +286,17 @@ async function send(files) {
 }
 async function save(list, where) {
   try {
-    if (!await send(list.map(s => new File([s.blob], s.name, { type: s.blob.type })))) return void (where.textContent = 'Not saved. Tap again when you’re ready.');
-    for (const s of list) { s.saved = true; store('readwrite', d => d.put(s)).catch(() => {}); }
+    const files = []; for (const s of list) files.push(new File([await fileOf(s)], s.name, { type: s.type }));
+    if (!await send(files)) return void (where.textContent = 'Not saved. Tap again when you’re ready.');
+    for (const s of list) { s.saved = true; if (s.small) store(['roll'], 'readwrite', r => r.put(row(s))).catch(() => {}); }
     drawRoll(); where.textContent = ios ? `Done, if you chose Save ${list.length > 1 ? list.length + ' Items' : list[0].kind === 'photo' ? 'Image' : 'Video'}.` : 'Done.';
   } catch (e) { console.warn(e); where.textContent = e.code === 'again' ? 'Ready. Tap once more to save.' : 'That could not be saved. Try fewer at once.'; }
 }
-async function remove(list) { for (const s of list) { await store('readwrite', d => d.delete(s.id)).catch(() => {}); for (const k of [s.id, 't' + s.id]) { URL.revokeObjectURL(urls.get(k)); urls.delete(k); } } roll = roll.filter(s => !list.includes(s)); drawRoll(); }
+async function remove(list) { for (const s of list) { await erase(s.id).catch(() => {}); for (const k of [s.id, 't' + s.id]) { URL.revokeObjectURL(urls.get(k)); urls.delete(k); } } roll = roll.filter(s => !list.includes(s)); drawRoll(); }
 let seen, sure;
 function view(s) {
-  seen = s; const el = document.createElement(s.kind === 'photo' ? 'img' : 'video'); if (s.kind === 'video') Object.assign(el, { controls: true, playsInline: true, loop: true }); else el.alt = `Photo on ${s.film}`; el.src = url(s.id, s.blob);
+  seen = s; const el = document.createElement(s.kind === 'photo' ? 'img' : 'video'); if (s.kind === 'video') Object.assign(el, { controls: true, playsInline: true, loop: true }); else el.alt = `Photo on ${s.film}`;
+  fileOf(s).then(b => { if (seen === s) el.src = url(s.id, b); }, e => { console.warn(e); $('shotText').textContent = 'This one could not be opened.'; });
   $('big').replaceChildren(el); $('shotText').textContent = `${s.film}, ${s.w} × ${s.h}${s.saved ? `. In ${PLACE}.` : ''}`; $('saveOne').textContent = s.saved ? 'Save again' : `Save to ${PLACE}`; calm(); $('shot').showModal();
 }
 const calm = () => { clearTimeout(sure); sure = 0; $('drop').textContent = 'Delete'; };
@@ -296,7 +321,7 @@ async function offline() {
 }
 drawFilms(); drawMode(); drawRoll();
 document.querySelector('#films [aria-selected=true]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
-store('readonly', s => s.getAll()).then(all => { roll = [...roll, ...all.reverse().filter(s => !roll.some(r => r.id === s.id))]; drawRoll(); }).catch(e => console.warn('roll:', e));
+recall().catch(e => console.warn('roll:', e));
 try { lab = new Lab($('finder')); loop(); start(); } catch (e) { console.error(e); tell('This browser can’t show film looks', 'Grainy needs iOS 15 or later, or an up-to-date Chrome.', ''); }
 $('finder').addEventListener('webglcontextlost', e => { e.preventDefault(); if (!rec) location.reload(); });
 if (ios && !home) setTimeout(() => { if ($('say').hidden) note('For the full screen: tap Share, then Add to Home Screen.', 6000); }, 4000);

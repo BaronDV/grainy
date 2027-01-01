@@ -11,7 +11,8 @@ const serve = () => new Promise(ok => { const patch = {}, s = http.createServer(
 const assert = (ok, what) => { if (!ok) throw Error('Expected: ' + what); };
 const equal = (got, want, what) => { if (JSON.stringify(got) !== JSON.stringify(want)) throw Error(`${what}: got ${JSON.stringify(got)}, wanted ${JSON.stringify(want)}`); };
 async function phone(o = {}) {
-  const server = await serve(), args = ['--use-fake-device-for-media-stream', `--use-file-for-fake-video-capture=${fixture('camera.mjpeg')}`, ...(o.deny ? [] : ['--use-fake-ui-for-media-stream'])];
+  const server = await serve(); for (const [f, edit] of Object.entries(o.patch || {})) server.patch[f] = edit(fs.readFileSync(path.join(root, f), 'utf8'));
+  const args = ['--use-fake-device-for-media-stream', `--use-file-for-fake-video-capture=${fixture('camera.mjpeg')}`, ...(o.deny ? [] : ['--use-fake-ui-for-media-stream'])];
   const browser = o.engine === 'webkit' ? await webkit.launch() : await chromium.launch({ args, ...(process.env.CHANNEL ? { channel: process.env.CHANNEL } : {}) }), problems = [];
   const context = await browser.newContext({ ...devices['Pixel 7'], viewport: { width: 390, height: 760 }, acceptDownloads: true, ...(o.iphone ? { userAgent: IPHONE } : {}), ...o.context });
   if (!o.deny && o.engine !== 'webkit') await context.grantPermissions(['camera', 'microphone']);
@@ -24,7 +25,8 @@ async function phone(o = {}) {
   return {
     page, context, browser, server, wait, text, problems,
     live: () => wait(() => /MP|p$/.test(document.getElementById('info').textContent) && !document.getElementById('info').hidden),
-    shots: n => wait(n => document.querySelectorAll('#shots button').length === n, n, 90000),
+    // That many shots in the roll, all of them safely stored.
+    shots: n => wait(n => document.querySelectorAll('#shots button').length === n && document.getElementById('rollGo').ariaBusy !== 'true', n, 40000),
     shot: async f => { if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${f}.png` }); },
     // Saves everything in the roll and returns the files.
     async save() {

@@ -4,10 +4,11 @@ const probe = f => { const s = JSON.parse(execFileSync('ffprobe', ['-v', 'error'
 const mean = f => [...spawnSync('ffmpeg', ['-v', 'error', '-i', f, '-frames:v', '1', '-vf', 'scale=1:1:flags=area', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']).stdout];
 module.exports = {
   'take photos on two films, keep them after closing, save them': async () => {
-    const t = await phone(), { page } = t; await t.live(); await page.waitForTimeout(400); await t.shot('g-1-camera'); equal(await t.text('info'), '1.1 MP', 'size shown');
+    // Small pieces, so a photo is stored in several and has to be put back together.
+    const t = await phone({ patch: { 'app.js': s => s.replace('PIECE = 8 * 2 ** 20', 'PIECE = 5e4') } }), { page } = t; await t.live(); await page.waitForTimeout(400); await t.shot('g-1-camera'); equal(await t.text('info'), '1.1 MP', 'size shown');
     await page.click('#shutter'); await t.shots(1); await page.click('#films [data-film=mono]'); equal(await t.text('filmLike'), 'like Acros', 'film name'); await page.waitForTimeout(300); await page.click('#shutter'); await t.shots(2); equal(await t.text('left'), '2', 'unsaved count');
-    await page.reload(); await t.live(); await t.shots(2); equal(await page.getAttribute('#films [aria-selected=true]', 'data-film'), 'mono', 'film remembered');
-    const files = await t.save(), sizes = files.map(f => [probe(f).w, probe(f).h]); equal(sizes, [[853, 1280], [853, 1280]], 'size at 3:2');
+    await page.reload(); await t.live(); await t.shots(2); await page.click('#rollGo'); await page.click('#shots button'); await t.wait(() => document.querySelector('#big img')?.naturalWidth === 853); await page.click('#shotDone'); await page.click('#rollDone'); equal(await page.getAttribute('#films [aria-selected=true]', 'data-film'), 'mono', 'film remembered');
+    const files = await t.save(), sizes = files.map(f => [probe(f).w, probe(f).h]); equal(sizes, [[853, 1280], [853, 1280]], 'size at 3:2'); for (const f of files) equal(spawnSync('ffmpeg', ['-v', 'error', '-i', f, '-f', 'null', '-']).stderr.toString(), '', 'a whole file');
     const colours = files.map(mean).map(([r, g, b]) => Math.max(r, g, b) - Math.min(r, g, b)); assert(Math.min(...colours) <= 3 && Math.max(...colours) > 3, 'one mono and one colour photo, got ' + colours);
     await t.wait(() => document.getElementById('left').hidden); await t.shot('g-2-roll'); equal(await t.text('rollText'), 'Done.', 'message');
     await page.click('#clear'); await t.shots(0); await page.reload(); await t.live(); equal(await page.locator('#shots button').count(), 0, 'cleared for good'); await t.done();

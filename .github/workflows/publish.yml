@@ -12,7 +12,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: photos, run: node tests/run.js shoot }
+          - { name: looks and photos, run: node tests/run.js looks && node tests/run.js shoot }
           - { name: video, run: node tests/run.js movie }
           - { name: files and screens, run: node tests/run.js files }
           - { name: Safari engine, run: node tests/run.js safari, safari: true }

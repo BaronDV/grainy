@@ -11,7 +11,7 @@ const mine = { film: 'chrome', tunes: {}, recipes: [], stamp: false, grid: false
 try { Object.assign(mine, JSON.parse(localStorage.getItem('grainy') || '{}')); } catch {}
 const keep = () => { try { localStorage.setItem('grainy', JSON.stringify(mine)); } catch {} };
 const films = () => [...mine.recipes.map(r => ({ ...LOOKS.find(l => l.id === r.base), ...r, like: `your recipe, on ${LOOKS.find(l => l.id === r.base).name}`, mine: true })), ...LOOKS];
-const film = () => films().find(f => f.id === mine.film) || LOOKS[3];
+const film = () => films().find(f => f.id === mine.film) || LOOKS.find(l => l.id === 'chrome');
 const tune = () => ({ ...TUNE, ...film().tune, ...mine.tunes[film().id] });
 
 /* ---------- viewfinder ---------- */
@@ -109,7 +109,7 @@ function drawFilms() {
 }
 function drawTune() {
   const f = film(), t = tune();
-  $('filmName').textContent = f.name; $('filmLike').textContent = f.mine ? f.like : f.id === 'sepia' ? '' : `like ${f.like}`;
+  $('filmName').textContent = f.name; $('filmLike').textContent = f.mine ? f.like : f.like ? `like ${f.like}` : f.about || '';
   $('evNow').textContent = t.ev ? signed(Math.round(t.ev * 10) / 10) : '0'; $('evDown').disabled = t.ev <= -2; $('evUp').disabled = t.ev >= 2;
   for (const [k] of SLIDERS) { $('s-' + k).value = t[k]; $('o-' + k).textContent = k === 'grain' ? ['Off', 'Low', 'Mid', 'High'][t[k]] : signed(t[k]); }
   $('forget').hidden = !f.mine; $('stamp').checked = mine.stamp; $('grid').checked = mine.grid; $('lines').hidden = !mine.grid;

@@ -4,18 +4,20 @@ const Film = (() => {
   // c: tone curve at 0, ¼, ½, ¾, 1.  sat: colour.  hue: {centre°: [shift°, colour×, lightness+]} in OKLab, where
   // 30 is red, 60 skin, 105 yellow, 145 green, 195 cyan, 255 blue, 325 magenta.  lo / mid / hi: tint of shadows / middle / highlights.
   const LOOKS = [
+    // Measured from the same city scenes shot on an iPhone and a Fujifilm, then adjusted by eye for whites and skin.
+    { id: 'downtown', name: 'Downtown', about: 'teal sky, warm stone', box: ['#1d6f86', '#f0b67a'], c: [.006, .158, .465, .72, .978], sat: 1.05, hue: { 30: [-2, 1, 0], 60: [-14, .9, -.015], 105: [-12, .84, -.04], 145: [-6, .86, -.02], 255: [-24, 1.16, -.05] }, lo: [-.003, .008], mid: [.008, .025], hi: [-.001, .008] },
     { id: 'standard', name: 'Standard', like: 'Provia', box: ['#1f7a4d', '#fff'], c: [0, .215, .5, .785, 1], sat: 1.08, hue: { 255: [0, 1.06, -.01] } },
-    { id: 'vivid', name: 'Vivid', like: 'Velvia', box: ['#c8102e', '#ffd23f'], c: [0, .165, .48, .81, 1], sat: 1.38, hue: { 30: [-3, 1.06, -.02], 60: [-4, .86, 0], 145: [3, 1.08, -.03], 255: [4, 1.1, -.05] } },
+    { id: 'vivid', name: 'Vivid', like: 'Velvia', box: ['#c8102e', '#ffd23f'], c: [0, .165, .48, .81, 1], sat: 1.38, hue: { 30: [0, .9, -.01], 60: [-1, .66, .01], 145: [3, 1.1, -.03], 255: [4, 1.1, -.05] } },
     { id: 'soft', name: 'Soft', like: 'Astia', box: ['#f4b8c0', '#5b1e2b'], c: [.01, .25, .535, .8, .995], sat: 1.1, hue: { 60: [-3, .88, .018], 30: [-1, .98, .01], 255: [0, 1.06, 0] }, hi: [.004, 0] },
     { id: 'chrome', name: 'Chrome', like: 'Classic Chrome', box: ['#8a8d86', '#fff'], c: [.008, .175, .47, .74, .97], sat: .74, hue: { 30: [5, .92, -.03], 105: [-5, .92, -.02], 145: [-14, .74, -.03], 195: [8, .95, -.03], 255: [-15, .96, -.055] }, lo: [-.003, -.006], hi: [.001, .009] },
     { id: 'negative', name: 'Negative', like: 'Classic Neg', box: ['#2f6f73', '#f6e7c8'], c: [.02, .165, .485, .8, .98], sat: .92, hue: { 30: [8, 1.14, -.045], 60: [3, 1, 0], 105: [-9, .9, 0], 145: [16, .72, -.05], 195: [0, .9, -.03], 255: [-20, .82, -.035] }, lo: [-.016, -.008], hi: [.007, .011] },
-    { id: 'amber', name: 'Amber', like: 'Nostalgic Neg', box: ['#e08a1e', '#2a1605'], c: [.022, .215, .51, .775, .97], sat: 1.02, hue: { 30: [6, 1.1, -.01], 60: [3, 1.06, 0], 145: [-10, .9, 0], 255: [-12, .8, -.01] }, lo: [.006, .004], hi: [.008, .034] },
+    { id: 'amber', name: 'Amber', like: 'Nostalgic Neg', box: ['#e08a1e', '#2a1605'], c: [.022, .215, .51, .775, .97], sat: 1.02, hue: { 30: [5, 1.02, 0], 60: [-7, .84, .012], 145: [-10, .9, 0], 255: [-12, .8, -.01] }, lo: [.006, .004], hi: [.009, .026] },
     { id: 'real', name: 'Real', like: 'Reala Ace', box: ['#dfe7ea', '#20424f'], c: [0, .19, .495, .785, .99], sat: .97, hue: { 60: [-2, .96, .006], 145: [4, .92, -.01], 255: [-4, .96, -.015] } },
     { id: 'cinema', name: 'Cinema', like: 'Eterna', box: ['#41506b', '#e7e2d6'], c: [.035, .255, .475, .695, .925], sat: .72, hue: { 30: [3, .96, 0], 145: [6, .86, 0], 255: [-8, .9, -.01] }, lo: [-.006, -.009], hi: [-.001, .007] },
     { id: 'bleach', name: 'Bleach', like: 'Eterna Bleach Bypass', box: ['#b9bdb6', '#111'], c: [0, .125, .46, .83, 1], sat: .36, hue: {}, lo: [-.004, -.004], hi: [-.002, .006] },
     { id: 'mono', name: 'Mono', like: 'Acros', box: ['#111', '#fff'], c: [.004, .18, .49, .8, 1], mono: [.28, .6, .12] },
     { id: 'monored', name: 'Mono red', like: 'Acros with a red filter', box: ['#111', '#ff5a4d'], c: [0, .165, .48, .81, 1], mono: [.78, .2, .02] },
-    { id: 'sepia', name: 'Sepia', like: 'Sepia', box: ['#8b6239', '#fdeed2'], c: [.03, .22, .5, .77, .96], mono: [.3, .59, .11], lo: [.012, .026], mid: [.016, .046], hi: [.008, .034] },
+    { id: 'sepia', name: 'Sepia', box: ['#8b6239', '#fdeed2'], c: [.03, .22, .5, .77, .96], mono: [.3, .59, .11], lo: [.012, .026], mid: [.016, .046], hi: [.008, .034] },
   ];
   const TUNE = { ev: 0, warm: 0, tint: 0, high: 0, low: 0, colour: 0, grain: 1, vignette: 0 };   // ev −2…2, grain 0…3, the rest −5…5 or 0…5
 
